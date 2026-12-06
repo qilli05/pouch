@@ -103,6 +103,11 @@ select {
   scrollbar-width: thin;
 }
 
+:root {
+  --font-fraunces: Georgia, serif;
+  --font-inter: Arial, sans-serif;
+}
+
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
