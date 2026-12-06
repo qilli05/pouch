@@ -88,7 +88,7 @@ export async function startPeriod(formData: FormData) {
 }
 
 export async function addExpense(formData: FormData) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -172,7 +172,7 @@ export async function addBalance(formData: FormData) {
     return { error: "Keep the note under 160 characters." };
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
     error: userError,
@@ -228,7 +228,7 @@ export async function addBalance(formData: FormData) {
  * user's own transactions.
  */
 export async function deleteExpense(formData: FormData) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -253,7 +253,7 @@ export async function deleteExpense(formData: FormData) {
 }
 
 export async function signOut() {
-  const supabase = createClient();
+  const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");
 }
@@ -267,7 +267,7 @@ export async function updateUsername(formData: FormData) {
     };
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
     error: userError,
