@@ -14,8 +14,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Ledger",
-  description: "A shared, private running ledger",
+  title: "Pouch",
+  description: "Your money, organised.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
