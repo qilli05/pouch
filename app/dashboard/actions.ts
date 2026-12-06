@@ -31,7 +31,7 @@ function todayInMalaysia() {
 }
 
 export async function startPeriod(formData: FormData) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -182,7 +182,6 @@ export async function addBalance(formData: FormData) {
     return { error: "You must be logged in to add balance." };
   }
 
-  // Verify that the selected period belongs to this user and is still active.
   const { data: period, error: periodError } = await supabase
     .from("budget_periods")
     .select("id, start_date, months")
