@@ -1,0 +1,9 @@
+html {
+  scroll-behavior: smooth;
+  color-scheme: light;
+}
+
+body {
+  background: #EDE8DD;
+  color: #20242B;
+}

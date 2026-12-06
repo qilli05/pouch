@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Pouch original light theme: warm oat canvas, white surfaces, charcoal text,
+   sage accents, and the original dark balance card. */
+:root {
+  color-scheme: light;
+  background: #F5F4F0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 24px;
+  color-scheme: light;
+  background: #F5F4F0;
+}
+
+body {
+  min-height: 100vh;
+  background: #F5F4F0;
+  color: #20242B;
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+::selection {
+  color: #20242B;
+  background: #DCE5D5;
+}
+
+/* Restore the original Tailwind palette without requiring a Tailwind config
+   replacement. These selectors intentionally override the dark-theme tokens. */
+[class~="bg-ink"] { background-color: #20242B !important; }
+[class~="text-ink"] { color: #20242B !important; }
+[class~="text-ink2"] { color: #4A5160 !important; }
+[class~="text-ink2/70"] { color: rgb(74 81 96 / 0.70) !important; }
+[class~="text-ink2/50"] { color: rgb(74 81 96 / 0.50) !important; }
+
+[class~="bg-oat"] { background-color: #EDE8DD !important; }
+[class~="text-oat"] { color: #EDE8DD !important; }
+
+[class~="bg-sage"] { background-color: #7E9170 !important; }
+[class~="text-sage"] { color: #7E9170 !important; }
+[class~="bg-sage2"] { background-color: #5F7054 !important; }
+[class~="text-sage2"] { color: #5F7054 !important; }
+[class~="border-sage2"] { border-color: #5F7054 !important; }
+[class~="ring-sage2"] { --tw-ring-color: #5F7054 !important; }
+[class~="ring-sage/10"] { --tw-ring-color: rgb(126 145 112 / 0.10) !important; }
+
+[class~="bg-rust"] { background-color: #B4552F !important; }
+[class~="text-rust"] { color: #B4552F !important; }
+[class~="bg-mint"] { background-color: #7FE3A0 !important; }
+[class~="text-mint"] { color: #4F805B !important; }
+[class~="bg-line"] { background-color: #D8D2C2 !important; }
+[class~="border-line"],
+[class~="border-line/70"],
+[class~="border-line/80"] { border-color: #D8D2C2 !important; }
+
+/* The balance card remains charcoal, as in Pouch's original design. */
+[class~="bg-cardDark"] { background-color: #15171C !important; }
+[class~="text-onDark"] { color: #F5F5F2 !important; }
+[class~="text-onDark2"] { color: #9CA3AF !important; }
+[class~="bg-cardDark"] [class~="text-mint"] { color: #7FE3A0 !important; }
+[class~="bg-cardDark"] [class~="bg-mint"] { background-color: #7FE3A0 !important; }
+
+/* App surfaces, dialogs, forms, and navigation return to light surfaces. */
+[class~="bg-surface"] { background-color: #FFFFFF !important; }
+[class~="bg-surfaceRaised"] { background-color: #FFFFFF !important; }
+[class~="bg-surfaceInset"] { background-color: #FBFAF7 !important; }
+[class~="bg-surfaceHover"] { background-color: #F1F0EA !important; }
+
+/* Soft tinted backgrounds used for income icons and destructive actions. */
+[class~="bg-[#111713]"] { background-color: #F5F4F0 !important; }
+[class~="bg-[#1A221C]/95"] { background-color: rgb(255 255 255 / 0.96) !important; }
+[class~="bg-[#25372A]"] { background-color: #E8EFE5 !important; }
+[class~="bg-[#3A2925]"] { background-color: #F7EAE5 !important; }
+[class~="bg-[#4A3029]"] { background-color: #F0DCD4 !important; }
+[class~="bg-[#3A463D]"] { background-color: #E8E6DF !important; }
+[class~="bg-[#BDD0B3]"] { background-color: #6F825F !important; }
+[class~="text-[#172019]"] { color: #FFFFFF !important; }
+
+/* Translucent separators and progress tracks inside the dark balance card. */
+[class~="bg-surface/15"] { background-color: rgb(255 255 255 / 0.13) !important; }
+[class~="bg-surface/[0.06]"] { background-color: rgb(255 255 255 / 0.06) !important; }
+[class~="border-white/10"] { border-color: rgb(255 255 255 / 0.10) !important; }
+
+/* Keep modal backdrops dark so dialogs remain clearly separated. */
+[class~="bg-black/65"] { background-color: rgb(0 0 0 / 0.62) !important; }
+[class~="bg-black/55"] { background-color: rgb(0 0 0 / 0.52) !important; }
+
+/* Light, unobtrusive scrollbar. */
+* {
+  scrollbar-color: #C9C3B5 #F5F4F0;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #F5F4F0;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid #F5F4F0;
+  border-radius: 999px;
+  background: #C9C3B5;
+}
+
+/* Preserve the small, smooth upward hover movement on the balance card. */
+.pouch-balance-trigger {
+  translate: 0 0;
+  transition: translate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pouch-balance-trigger:hover {
+    translate: 0 -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .pouch-balance-trigger {
+    transition: none;
+  }
+}
