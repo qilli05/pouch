@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
 import { addBalance } from "@/app/dashboard/actions";
+import { useRef, useState, useTransition } from "react";
 
 export default function AddBalanceForm({ periodId }: { periodId: string }) {
   const formRef = useRef<HTMLFormElement>(null);

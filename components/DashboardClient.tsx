@@ -1,3 +1,4 @@
+
 "use client";
 
 import { signOut } from "@/app/dashboard/actions";
@@ -5,14 +6,16 @@ import AddBalanceForm from "@/components/AddBalanceForm";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import BalanceCard from "@/components/BalanceCard";
 import CategoryBreakdown from "@/components/CategoryBreakdown";
+import DeleteExpensesModal from "@/components/DeleteExpensesModal";
 import ExpenseForm from "@/components/ExpenseForm";
-import MobileNav from "@/components/MobileNav";
 import TransactionList from "@/components/TransactionList";
 import UsernameEditor from "@/components/UsernameEditor";
 import type { Expense, MobileTab } from "@/components/types";
 import { isExpense } from "@/components/types";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+
+type ModalType = "balance" | "expense" | "delete" | null;
 
 type DashboardClientProps = {
   username: string;
@@ -32,14 +35,6 @@ function categoryName(category: string | null) {
   return category?.trim() || "Other";
 }
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    block: "start",
-  });
-}
-
-
 type ExpenseChange = {
   text: string;
   comparison: string;
@@ -47,7 +42,6 @@ type ExpenseChange = {
 };
 
 // Pouch uses Malaysia calendar dates for daily and weekly summaries.
-// This keeps comparisons consistent even if the browser or database uses UTC.
 function malaysiaDateKey(date: Date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kuala_Lumpur",
@@ -63,8 +57,7 @@ function malaysiaDateKey(date: Date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-// Use UTC for date-only arithmetic so the weekday does not depend on the
-// computer's configured timezone.
+// Use UTC for date-only arithmetic.
 function dateFromKey(key: string) {
   const [year, month, day] = key.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
@@ -81,7 +74,11 @@ function shiftDate(key: string, amount: number) {
   return `${year}-${month}-${day}`;
 }
 
-function sumExpensesBetween(expenses: Expense[], start: string, end: string) {
+function sumExpensesBetween(
+  expenses: Expense[],
+  start: string,
+  end: string
+) {
   return expenses.reduce((total, transaction) => {
     if (
       isExpense(transaction) &&
@@ -90,6 +87,7 @@ function sumExpensesBetween(expenses: Expense[], start: string, end: string) {
     ) {
       return total + (Number(transaction.amount) || 0);
     }
+
     return total;
   }, 0);
 }
@@ -101,7 +99,11 @@ function compareExpenses(
   comparison: string
 ): ExpenseChange {
   if (!canCompare) {
-    return { text: "—", comparison: "Not enough history", tone: "neutral" };
+    return {
+      text: "—",
+      comparison: "Not enough history",
+      tone: "neutral",
+    };
   }
 
   if (previous === 0) {
@@ -111,11 +113,13 @@ function compareExpenses(
   }
 
   const difference = ((current - previous) / previous) * 100;
+
   if (Math.abs(difference) < 0.05) {
     return { text: "0%", comparison, tone: "neutral" };
   }
 
   const percentage = `${Math.abs(difference).toFixed(1)}%`;
+
   return difference < 0
     ? { text: `↓ ${percentage}`, comparison, tone: "lower" }
     : { text: `↑ ${percentage}`, comparison, tone: "higher" };
@@ -127,7 +131,7 @@ function ExpenseSummaryItem({
   change,
 }: {
   title: string;
-  amount: number;
+  amount: number | null;
   change: ExpenseChange;
 }) {
   const changeColor =
@@ -142,14 +146,26 @@ function ExpenseSummaryItem({
       <p className="truncate text-[11px] font-medium text-onDark2 sm:text-xs">
         {title}
       </p>
+
       <div className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-lg font-bold tracking-tight text-onDark tabular-nums sm:text-xl">
-          <AnimatedNumber value={amount} prefix={amount > 0 ? "-RM" : "RM"} />
+          {amount === null ? (
+            "—"
+          ) : (
+            <AnimatedNumber
+              value={amount}
+              prefix={amount > 0 ? "-RM" : "RM"}
+            />
+          )}
         </span>
-        <span className={`whitespace-nowrap text-[11px] font-semibold tabular-nums ${changeColor}`}>
+
+        <span
+          className={`whitespace-nowrap text-[11px] font-semibold tabular-nums ${changeColor}`}
+        >
           {change.text}
         </span>
       </div>
+
       <p className="mt-1 text-[10px] text-onDark2 sm:text-[11px]">
         {change.comparison}
       </p>
@@ -164,14 +180,18 @@ function ExpenseSummary({
   expenses: Expense[];
   periodStartDate: string;
 }) {
-  const prefersReducedMotion = useReducedMotion();
-  const [today, setToday] = useState(() => malaysiaDateKey());
+  // Do not calculate the current date during server rendering.
+  // Both server and browser initially render the same placeholder.
+  const [today, setToday] = useState<string | null>(null);
 
-  // Refresh the date key shortly after midnight in Malaysia, even when the
-  // dashboard tab stays open overnight.
+  // Calculate the Malaysia date after the component mounts.
   useEffect(() => {
+    setToday(malaysiaDateKey());
+
+    // Refresh the date key shortly after midnight in Malaysia.
     const interval = window.setInterval(() => {
       const currentMalaysiaDate = malaysiaDateKey();
+
       setToday((current) =>
         current === currentMalaysiaDate ? current : currentMalaysiaDate
       );
@@ -181,17 +201,50 @@ function ExpenseSummary({
   }, []);
 
   const summary = useMemo(() => {
+    // Keep the first server and browser render identical.
+    if (!today) {
+      return {
+        todayTotal: null,
+        thisWeekTotal: null,
+        todayChange: {
+          text: "—",
+          comparison: "Preparing summary",
+          tone: "neutral" as const,
+        },
+        weekChange: {
+          text: "—",
+          comparison: "Preparing summary",
+          tone: "neutral" as const,
+        },
+      };
+    }
+
     const yesterday = shiftDate(today, -1);
     const dayOfWeek = dateFromKey(today).getUTCDay();
-    const daysIntoWeek = (dayOfWeek + 6) % 7; // Monday is the first day.
+
+    // Monday is the first day of the week.
+    const daysIntoWeek = (dayOfWeek + 6) % 7;
+
     const thisWeekStart = shiftDate(today, -daysIntoWeek);
     const previousWeekStart = shiftDate(thisWeekStart, -7);
     const previousWeekEnd = shiftDate(previousWeekStart, daysIntoWeek);
+
     const periodStart = periodStartDate.slice(0, 10);
 
     const todayTotal = sumExpensesBetween(expenses, today, today);
-    const yesterdayTotal = sumExpensesBetween(expenses, yesterday, yesterday);
-    const thisWeekTotal = sumExpensesBetween(expenses, thisWeekStart, today);
+
+    const yesterdayTotal = sumExpensesBetween(
+      expenses,
+      yesterday,
+      yesterday
+    );
+
+    const thisWeekTotal = sumExpensesBetween(
+      expenses,
+      thisWeekStart,
+      today
+    );
+
     const previousWeekTotal = sumExpensesBetween(
       expenses,
       previousWeekStart,
@@ -201,12 +254,14 @@ function ExpenseSummary({
     return {
       todayTotal,
       thisWeekTotal,
+
       todayChange: compareExpenses(
         todayTotal,
         yesterdayTotal,
         yesterday >= periodStart,
         "vs yesterday"
       ),
+
       weekChange: compareExpenses(
         thisWeekTotal,
         previousWeekTotal,
@@ -219,13 +274,9 @@ function ExpenseSummary({
   return (
     <motion.section
       aria-label="Expense summary"
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
-      transition={
-        prefersReducedMotion
-          ? { duration: 0 }
-          : { duration: 0.32, ease: [0.22, 1, 0.36, 1] }
-      }
+      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
       className="mb-5 rounded-2xl bg-cardDark px-4 py-4 text-onDark shadow-sm sm:px-5"
     >
       <div className="grid grid-cols-2 divide-x divide-white/10">
@@ -234,6 +285,7 @@ function ExpenseSummary({
           amount={summary.todayTotal}
           change={summary.todayChange}
         />
+
         <ExpenseSummaryItem
           title="Weekly expense"
           amount={summary.thisWeekTotal}
@@ -257,19 +309,34 @@ export default function DashboardClient({
   periodId,
   expenses,
 }: DashboardClientProps) {
+  const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MobileTab>("overview");
+
   const prefersReducedMotion = useReducedMotion();
 
-  const displayName = username.charAt(0).toUpperCase() + username.slice(1);
+  // Modal controls.
+  function openModal(modal: Exclude<ModalType, null>) {
+    setActiveModal(modal);
+  }
 
+  function closeModal() {
+    setActiveModal(null);
+  }
+
+  const displayName =
+    username.charAt(0).toUpperCase() + username.slice(1);
+
+  // Only expense transactions.
   const expenseTransactions = useMemo(
     () => expenses.filter(isExpense),
     [expenses]
   );
 
+  // Filter transaction history by selected category.
   const filteredTransactions = useMemo(() => {
     if (!selectedCategory) return expenses;
+
     return expenses.filter(
       (transaction) =>
         isExpense(transaction) &&
@@ -277,13 +344,12 @@ export default function DashboardClient({
     );
   }, [expenses, selectedCategory]);
 
+  // Track the active mobile navigation section.
   useEffect(() => {
     const sections: { id: string; tab: MobileTab }[] = [
       { id: "overview", tab: "overview" },
       { id: "categories", tab: "overview" },
       { id: "history", tab: "activity" },
-      { id: "add-balance", tab: "add" },
-      { id: "log-expense", tab: "add" },
     ];
 
     const elements = sections
@@ -291,7 +357,10 @@ export default function DashboardClient({
         const element = document.getElementById(id);
         return element ? { element, tab } : null;
       })
-      .filter((item): item is { element: HTMLElement; tab: MobileTab } => Boolean(item));
+      .filter(
+        (item): item is { element: HTMLElement; tab: MobileTab } =>
+          Boolean(item)
+      );
 
     if (!elements.length) return;
 
@@ -299,10 +368,16 @@ export default function DashboardClient({
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+          .sort(
+            (a, b) => b.intersectionRatio - a.intersectionRatio
+          )[0];
 
         if (!visible) return;
-        const match = elements.find(({ element }) => element === visible.target);
+
+        const match = elements.find(
+          ({ element }) => element === visible.target
+        );
+
         if (match) setActiveTab(match.tab);
       },
       {
@@ -312,17 +387,22 @@ export default function DashboardClient({
     );
 
     elements.forEach(({ element }) => observer.observe(element));
+
     return () => observer.disconnect();
   }, []);
 
+  // Mobile navigation.
   function navigateTo(tab: MobileTab) {
+    if (tab === "add") {
+      setActiveTab("add");
+      openModal("expense");
+      return;
+    }
+
     setActiveTab(tab);
+
     const targetId =
-      tab === "overview"
-        ? "overview"
-        : tab === "activity"
-          ? "history"
-          : "log-expense";
+      tab === "overview" ? "overview" : "history";
 
     document.getElementById(targetId)?.scrollIntoView({
       behavior: prefersReducedMotion ? "auto" : "smooth",
@@ -340,14 +420,20 @@ export default function DashboardClient({
   return (
     <main className="min-h-screen bg-[#111713] px-4 pb-32 pt-6 text-ink sm:px-6 sm:pt-8 lg:px-10 lg:pb-12 lg:py-10">
       <div className="mx-auto max-w-7xl">
+        {/* Header */}
         <header className="mb-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sage2 text-[#172019]">
               <span className="text-xl font-bold">p</span>
             </div>
+
             <div>
-              <p className="text-lg font-bold tracking-tight text-ink">pouch</p>
-              <p className="text-xs font-medium text-ink2">Your money, organised.</p>
+              <p className="text-lg font-bold tracking-tight text-ink">
+                pouch
+              </p>
+              <p className="text-xs font-medium text-ink2">
+                Your money, organised.
+              </p>
             </div>
           </div>
 
@@ -358,28 +444,45 @@ export default function DashboardClient({
           </form>
         </header>
 
+        {/* Dashboard greeting */}
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
-          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          transition={{
+            duration: prefersReducedMotion ? 0 : 0.4,
+            ease: [0.16, 1, 0.3, 1],
+          }}
           className="mb-7"
         >
-          <p className="mb-1 text-sm font-bold text-sage2">Your dashboard</p>
+          <p className="mb-1 text-sm font-bold text-sage2">
+            Your dashboard
+          </p>
+
           <div className="flex flex-wrap items-center gap-1">
             <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
               Welcome back, {displayName}!
             </h1>
+
             <UsernameEditor currentUsername={username} />
           </div>
+
           <p className="mt-2 text-sm font-medium text-ink2">
             Here's your {label.toLowerCase()} overview.
           </p>
         </motion.div>
 
-        <ExpenseSummary expenses={expenseTransactions} periodStartDate={startDate} />
+        {/* Expense summary */}
+        <ExpenseSummary
+          expenses={expenseTransactions}
+          periodStartDate={startDate}
+        />
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)] lg:gap-6">
-          <section id="overview" className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-1">
+          {/* Balance card */}
+          <section
+            id="overview"
+            className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-1"
+          >
             <BalanceCard
               label={label}
               budget={budget}
@@ -392,29 +495,73 @@ export default function DashboardClient({
             />
           </section>
 
+          {/* Quick actions */}
           <section
             aria-label="Money actions"
             className="grid grid-cols-3 gap-2 lg:col-start-1 lg:row-start-2"
           >
-            <button type="button" onClick={() => scrollToSection("add-balance")} className={quickActionClass}>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#25372A] text-mint" aria-hidden="true">＋</span>
-              <span className="text-left leading-tight">Add<br className="sm:hidden" /> balance</span>
+            {/* Add balance */}
+            <button
+              type="button"
+              onClick={() => openModal("balance")}
+              className={quickActionClass}
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#25372A] text-mint">
+                ＋
+              </span>
+
+              <span className="text-left leading-tight">
+                Add<br className="sm:hidden" /> balance
+              </span>
             </button>
-            <button type="button" onClick={() => scrollToSection("log-expense")} className={quickActionClass}>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink" aria-hidden="true">−</span>
-              <span className="text-left leading-tight">Add<br className="sm:hidden" /> expense</span>
+
+            {/* Add expense */}
+            <button
+              type="button"
+              onClick={() => openModal("expense")}
+              className={quickActionClass}
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                −
+              </span>
+
+              <span className="text-left leading-tight">
+                Add<br className="sm:hidden" /> expense
+              </span>
             </button>
-            <button type="button" onClick={() => scrollToSection("history")} className={quickActionClass}>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+
+            {/* Remove expense */}
+            <button
+              type="button"
+              onClick={() => openModal("delete")}
+              className={quickActionClass}
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
                   <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
                 </svg>
               </span>
-              <span className="text-left leading-tight">Remove<br className="sm:hidden" /> expense</span>
+
+              <span className="text-left leading-tight">
+                Remove<br className="sm:hidden" /> expense
+              </span>
             </button>
           </section>
 
-          <section id="categories" className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-3">
+          {/* Category breakdown */}
+          <section
+            id="categories"
+            className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-3"
+          >
             <CategoryBreakdown
               expenses={expenseTransactions}
               selectedCategory={selectedCategory}
@@ -422,25 +569,119 @@ export default function DashboardClient({
             />
           </section>
 
-          <section id="history" className="min-w-0 scroll-mt-6 lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:self-start">
+          {/* Transaction history */}
+          <section
+            id="history"
+            className="min-w-0 scroll-mt-6 lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:self-start"
+          >
             <TransactionList
               transactions={filteredTransactions}
               filterLabel={selectedCategory}
               onClearFilter={() => setSelectedCategory(null)}
             />
           </section>
-
-          <section id="add-balance" className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-4">
-            <AddBalanceForm periodId={periodId} />
-          </section>
-
-          <section id="log-expense" className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-5">
-            <ExpenseForm periodId={periodId} />
-          </section>
         </div>
       </div>
 
-      <MobileNav activeTab={activeTab} onNavigate={navigateTo} />
+      {/* Modal system */}
+      <AnimatePresence>
+        {activeModal && (
+          <motion.div
+            key="pouch-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.2,
+            }}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                closeModal();
+              }
+            }}
+          >
+            <motion.div
+              initial={
+                prefersReducedMotion
+                  ? false
+                  : { opacity: 0, y: 24, scale: 0.98 }
+              }
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 20, scale: 0.98 }
+              }
+              transition={{
+                duration: prefersReducedMotion ? 0 : 0.25,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              role="dialog"
+              aria-modal="true"
+              aria-label={
+                activeModal === "balance"
+                  ? "Add balance"
+                  : activeModal === "expense"
+                    ? "Add expense"
+                    : "Remove expenses"
+              }
+              className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-surfaceRaised p-4 shadow-2xl sm:rounded-3xl sm:p-5"
+            >
+              {/* Modal header */}
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-ink2">
+                  Pouch
+                </span>
+
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  aria-label="Close modal"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink2 transition-colors hover:bg-surfaceHover hover:text-ink"
+                >
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Add balance modal */}
+              {activeModal === "balance" && (
+                <AddBalanceForm periodId={periodId} />
+              )}
+
+              {/* Add expense modal */}
+              {activeModal === "expense" && (
+                <ExpenseForm periodId={periodId} />
+              )}
+
+              {/* Delete expenses modal */}
+              {activeModal === "delete" && (
+                <DeleteExpensesModal
+                  expenses={expenseTransactions}
+                  periodId={periodId}
+                  onClose={closeModal}
+                />
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile navigation */}
+      {/* <MobileNav
+        activeTab={activeTab}
+        onNavigate={navigateTo}
+      /> */}
     </main>
   );
 }

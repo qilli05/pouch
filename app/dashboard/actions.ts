@@ -297,3 +297,59 @@ export async function updateUsername(formData: FormData) {
     success: true,
   };
 }
+
+export async function deleteExpenses(formData: FormData) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { error: "You must be logged in to remove expenses." };
+  }
+
+  const periodId = String(formData.get("period_id") ?? "").trim();
+
+  const ids = [
+    ...new Set(
+      formData
+        .getAll("ids")
+        .map((id) => String(id).trim())
+        .filter(Boolean)
+    ),
+  ];
+
+  if (!periodId) {
+    return { error: "Budget period is missing. Refresh and try again." };
+  }
+
+  if (ids.length === 0) {
+    return { error: "Select at least one expense to remove." };
+  }
+
+  if (ids.length > 200) {
+    return { error: "You can remove up to 200 expenses at once." };
+  }
+
+  const { error, count } = await supabase
+    .from("expenses")
+    .delete({ count: "exact" })
+    .eq("user_id", user.id)
+    .eq("period_id", periodId)
+    .or("transaction_type.is.null,transaction_type.eq.expense")
+    .in("id", ids);
+
+  if (error) {
+    console.error("deleteExpenses failed:", error);
+    return { error: "Unable to remove expenses. Please try again." };
+  }
+
+  revalidatePath("/dashboard");
+
+  return {
+    success: true,
+    deletedCount: count ?? 0,
+  };
+}
