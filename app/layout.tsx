@@ -15,8 +15,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="font-body">{children}</body>
-      <SpeedInsights />
+      <body className="font-body">
+        {children}
+        <SpeedInsights />
+      </body>
     </html>
   );
 }
