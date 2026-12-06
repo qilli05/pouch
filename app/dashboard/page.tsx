@@ -10,7 +10,7 @@ function addMonths(date: Date, months: number) {
 }
 
 export default async function Dashboard() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
