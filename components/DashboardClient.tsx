@@ -12,10 +12,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-// These three are only ever needed once a modal is actually opened, so they
-// no longer need to be in the initial JS bundle every visitor downloads
-// just to view the dashboard. next/dynamic code-splits each into its own
-// chunk, fetched on first use instead of up front.
 const AddBalanceForm = dynamic(() => import("@/components/AddBalanceForm"));
 const ExpenseForm = dynamic(() => import("@/components/ExpenseForm"));
 const DeleteExpensesModal = dynamic(
@@ -48,7 +44,6 @@ type ExpenseChange = {
   tone: "lower" | "higher" | "neutral";
 };
 
-// Pouch uses Malaysia calendar dates for daily and weekly summaries.
 function malaysiaDateKey(date: Date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kuala_Lumpur",
@@ -64,7 +59,6 @@ function malaysiaDateKey(date: Date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-// Use UTC for date-only arithmetic.
 function dateFromKey(key: string) {
   const [year, month, day] = key.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
@@ -187,15 +181,12 @@ function ExpenseSummary({
   expenses: Expense[];
   periodStartDate: string;
 }) {
-  // Do not calculate the current date during server rendering.
-  // Both server and browser initially render the same placeholder.
+
   const [today, setToday] = useState<string | null>(null);
 
-  // Calculate the Malaysia date after the component mounts.
   useEffect(() => {
     setToday(malaysiaDateKey());
 
-    // Refresh the date key shortly after midnight in Malaysia.
     const interval = window.setInterval(() => {
       const currentMalaysiaDate = malaysiaDateKey();
 
@@ -208,7 +199,6 @@ function ExpenseSummary({
   }, []);
 
   const summary = useMemo(() => {
-    // Keep the first server and browser render identical.
     if (!today) {
       return {
         todayTotal: null,
@@ -229,7 +219,6 @@ function ExpenseSummary({
     const yesterday = shiftDate(today, -1);
     const dayOfWeek = dateFromKey(today).getUTCDay();
 
-    // Monday is the first day of the week.
     const daysIntoWeek = (dayOfWeek + 6) % 7;
 
     const thisWeekStart = shiftDate(today, -daysIntoWeek);
@@ -336,7 +325,7 @@ export default function DashboardClient({
   }, []);
 
   const displayName =
-    username.charAt(0).toUpperCase() + username.slice(1);
+    username.charAt(0) + username.slice(1);
 
   // Only expense transactions.
   const expenseTransactions = useMemo(
@@ -438,7 +427,7 @@ export default function DashboardClient({
         {/* Header */}
         <header className="mb-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sage2 text-[#172019]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-black text-[#172019]">
               <span className="text-xl font-bold">p</span>
             </div>
 
@@ -469,7 +458,7 @@ export default function DashboardClient({
           }}
           className="mb-7"
         >
-          <p className="mb-1 text-sm font-bold text-sage2">
+          <p className="mb-1 text-sm font-bold text-black">
             Your dashboard
           </p>
 
