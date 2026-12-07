@@ -4,6 +4,7 @@ import { signOut } from "@/app/dashboard/actions";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import BalanceCard from "@/components/BalanceCard";
 import CategoryBreakdown from "@/components/CategoryBreakdown";
+import FinancialFeatures from "@/components/FinancialFeatures";
 import TransactionList from "@/components/TransactionList";
 import UsernameEditor from "@/components/UsernameEditor";
 import type { Expense, MobileTab } from "@/components/types";
@@ -181,7 +182,6 @@ function ExpenseSummary({
   expenses: Expense[];
   periodStartDate: string;
 }) {
-
   const [today, setToday] = useState<string | null>(null);
 
   useEffect(() => {
@@ -311,11 +311,7 @@ export default function DashboardClient({
 
   const prefersReducedMotion = useReducedMotion();
 
-  // Modal controls. Wrapped in useCallback so these keep the same function
-  // identity across re-renders — needed for React.memo on BalanceCard /
-  // CategoryBreakdown / TransactionList to actually prevent wasted
-  // re-renders of those (now DOM-animated) subtrees when, say, a modal
-  // opens and only `activeModal` changed.
+  // Modal controls.
   const openModal = useCallback((modal: Exclude<ModalType, null>) => {
     setActiveModal(modal);
   }, []);
@@ -324,8 +320,7 @@ export default function DashboardClient({
     setActiveModal(null);
   }, []);
 
-  const displayName =
-    username.charAt(0) + username.slice(1);
+  const displayName = username.charAt(0) + username.slice(1);
 
   // Only expense transactions.
   const expenseTransactions = useMemo(
@@ -585,6 +580,17 @@ export default function DashboardClient({
             />
           </section>
         </div>
+
+        {/* New financial features */}
+        <FinancialFeatures
+          budget={budget}
+          income={income}
+          spent={spent}
+          daysLeft={daysLeft}
+          totalDays={totalDays}
+          periodId={periodId}
+          expenses={expenseTransactions}
+        />
       </div>
 
       {/* Modal system */}
