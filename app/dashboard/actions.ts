@@ -833,3 +833,111 @@ export async function recordRecurringExpensePayment(
   revalidatePath("/dashboard");
   return { success: true };
 }
+
+/* =========================================
+   STATEMENT IMPORT
+   A second way to get transactions in besides the manual Add forms:
+   upload a CSV export from your bank, map its columns once in the
+   browser, and bulk-insert the resulting rows here.
+========================================= */
+
+const MAX_IMPORT_ROWS = 500;
+
+export type ImportRow = {
+  date: string; // already normalized to YYYY-MM-DD client-side
+  amount: number;
+  type: "expense" | "income";
+  category: string;
+  note: string;
+};
+
+export async function importTransactions(
+  periodId: string,
+  rows: ImportRow[]
+): Promise<ActionResult & { imported?: number; skipped?: number }> {
+  if (!periodId) return { error: "Budget period is missing." };
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { error: "No rows to import." };
+  }
+
+  if (rows.length > MAX_IMPORT_ROWS) {
+    return { error: `You can import up to ${MAX_IMPORT_ROWS} rows at a time.` };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { error: "You must be logged in to import transactions." };
+  }
+
+  const { data: period, error: periodError } = await supabase
+    .from("budget_periods")
+    .select("id, start_date, months")
+    .eq("id", periodId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (periodError || !period) {
+    return { error: "Unable to verify this budget period." };
+  }
+
+  if (isPeriodExpired(period.start_date, Number(period.months))) {
+    return { error: "This budget period has already ended." };
+  }
+
+  const prepared: {
+    user_id: string;
+    period_id: string;
+    amount: number;
+    category: string;
+    note: string | null;
+    spent_at: string;
+    transaction_type: "expense" | "income";
+  }[] = [];
+
+  // Rows that fail validation (bad date, non-positive amount, etc.) are
+  // silently skipped rather than failing the whole import — a malformed
+  // statement row shouldn't block the rows that parsed fine.
+  for (const row of rows) {
+    const amount = Number(row.amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (!isValidDate(row.date)) continue;
+
+    const type: "expense" | "income" = row.type === "income" ? "income" : "expense";
+    const category = (row.category || "Imported").trim().slice(0, 48) || "Imported";
+    const note = (row.note || "").trim().slice(0, 160) || null;
+
+    prepared.push({
+      user_id: user.id,
+      period_id: periodId,
+      amount,
+      category,
+      note,
+      spent_at: row.date,
+      transaction_type: type,
+    });
+  }
+
+  if (prepared.length === 0) {
+    return { error: "None of the rows were valid. Check the amounts and dates." };
+  }
+
+  const { error } = await supabase.from("expenses").insert(prepared);
+
+  if (error) {
+    console.error("importTransactions insert failed:", error);
+    return { error: "Unable to import these transactions." };
+  }
+
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    imported: prepared.length,
+    skipped: rows.length - prepared.length,
+  };
+}

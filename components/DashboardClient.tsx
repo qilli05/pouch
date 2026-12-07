@@ -18,8 +18,11 @@ const ExpenseForm = dynamic(() => import("@/components/ExpenseForm"));
 const DeleteExpensesModal = dynamic(
   () => import("@/components/DeleteExpensesModal")
 );
+const ImportStatementForm = dynamic(
+  () => import("@/components/ImportStatementForm")
+);
 
-type ModalType = "balance" | "expense" | "delete" | null;
+type ModalType = "balance" | "expense" | "delete" | "import" | null;
 
 type DashboardClientProps = {
   username: string;
@@ -497,7 +500,7 @@ export default function DashboardClient({
           {/* Quick actions */}
           <section
             aria-label="Money actions"
-            className="grid grid-cols-3 gap-2 lg:col-start-1 lg:row-start-2"
+            className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:col-start-1 lg:row-start-2"
           >
             {/* Add balance */}
             <button
@@ -526,6 +529,32 @@ export default function DashboardClient({
 
               <span className="text-left leading-tight">
                 Add<br className="sm:hidden" /> expense
+              </span>
+            </button>
+
+            {/* Import statement */}
+            <button
+              type="button"
+              onClick={() => openModal("import")}
+              className={quickActionClass}
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+              </span>
+
+              <span className="text-left leading-tight">
+                Import<br className="sm:hidden" /> statement
               </span>
             </button>
 
@@ -634,7 +663,9 @@ export default function DashboardClient({
                   ? "Add balance"
                   : activeModal === "expense"
                     ? "Add expense"
-                    : "Remove expenses"
+                    : activeModal === "import"
+                      ? "Import statement"
+                      : "Remove expenses"
               }
               className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-surfaceRaised p-4 shadow-2xl sm:rounded-3xl sm:p-5"
             >
@@ -672,6 +703,11 @@ export default function DashboardClient({
               {/* Add expense modal */}
               {activeModal === "expense" && (
                 <ExpenseForm periodId={periodId} />
+              )}
+
+              {/* Import statement modal */}
+              {activeModal === "import" && (
+                <ImportStatementForm periodId={periodId} onClose={closeModal} />
               )}
 
               {/* Delete expenses modal */}
