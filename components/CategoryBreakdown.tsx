@@ -3,7 +3,7 @@
 import AnimatedNumber from "@/components/AnimatedNumber";
 import type { Expense } from "@/components/types";
 import { motion, useReducedMotion } from "motion/react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 type CategoryBreakdownProps = {
   expenses: Expense[];
@@ -41,7 +41,7 @@ function money(value: number) {
   });
 }
 
-export default function CategoryBreakdown({
+function CategoryBreakdown({
   expenses,
   selectedCategory,
   onSelectCategory,
@@ -297,3 +297,5 @@ export default function CategoryBreakdown({
     </section>
   );
 }
+
+export default memo(CategoryBreakdown);

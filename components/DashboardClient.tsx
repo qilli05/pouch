@@ -1,19 +1,26 @@
-
 "use client";
 
 import { signOut } from "@/app/dashboard/actions";
-import AddBalanceForm from "@/components/AddBalanceForm";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import BalanceCard from "@/components/BalanceCard";
 import CategoryBreakdown from "@/components/CategoryBreakdown";
-import DeleteExpensesModal from "@/components/DeleteExpensesModal";
-import ExpenseForm from "@/components/ExpenseForm";
 import TransactionList from "@/components/TransactionList";
 import UsernameEditor from "@/components/UsernameEditor";
 import type { Expense, MobileTab } from "@/components/types";
 import { isExpense } from "@/components/types";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+// These three are only ever needed once a modal is actually opened, so they
+// no longer need to be in the initial JS bundle every visitor downloads
+// just to view the dashboard. next/dynamic code-splits each into its own
+// chunk, fetched on first use instead of up front.
+const AddBalanceForm = dynamic(() => import("@/components/AddBalanceForm"));
+const ExpenseForm = dynamic(() => import("@/components/ExpenseForm"));
+const DeleteExpensesModal = dynamic(
+  () => import("@/components/DeleteExpensesModal")
+);
 
 type ModalType = "balance" | "expense" | "delete" | null;
 
@@ -315,14 +322,18 @@ export default function DashboardClient({
 
   const prefersReducedMotion = useReducedMotion();
 
-  // Modal controls.
-  function openModal(modal: Exclude<ModalType, null>) {
+  // Modal controls. Wrapped in useCallback so these keep the same function
+  // identity across re-renders — needed for React.memo on BalanceCard /
+  // CategoryBreakdown / TransactionList to actually prevent wasted
+  // re-renders of those (now DOM-animated) subtrees when, say, a modal
+  // opens and only `activeModal` changed.
+  const openModal = useCallback((modal: Exclude<ModalType, null>) => {
     setActiveModal(modal);
-  }
+  }, []);
 
-  function closeModal() {
+  const closeModal = useCallback(() => {
     setActiveModal(null);
-  }
+  }, []);
 
   const displayName =
     username.charAt(0).toUpperCase() + username.slice(1);
@@ -410,9 +421,13 @@ export default function DashboardClient({
     });
   }
 
-  function selectCategory(category: string | null) {
+  const selectCategory = useCallback((category: string | null) => {
     setSelectedCategory(category);
-  }
+  }, []);
+
+  const clearCategoryFilter = useCallback(() => {
+    setSelectedCategory(null);
+  }, []);
 
   const quickActionClass =
     "flex min-w-0 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface px-3 py-3 text-xs font-bold text-ink transition-colors hover:bg-surfaceHover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage2";
@@ -577,7 +592,7 @@ export default function DashboardClient({
             <TransactionList
               transactions={filteredTransactions}
               filterLabel={selectedCategory}
-              onClearFilter={() => setSelectedCategory(null)}
+              onClearFilter={clearCategoryFilter}
             />
           </section>
         </div>

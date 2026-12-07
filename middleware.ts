@@ -43,7 +43,11 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
+  // /login is excluded: it's a client-rendered page with no server-side
+  // session read, so there's nothing there for this middleware to refresh —
+  // every /login load was paying for a full Supabase auth round trip
+  // (getUser()) for no reason, right at the start of the sign-in flow.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|login|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

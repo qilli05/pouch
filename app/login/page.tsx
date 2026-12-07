@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,7 +25,6 @@ export default function LoginPage() {
       setLoading(false);
       if (error) return setError(error.message);
       router.push("/dashboard");
-      router.refresh();
     } else {
       const { error } = await supabase.auth.signUp({ email, password });
       setLoading(false);

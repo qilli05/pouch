@@ -6,7 +6,7 @@ import {
   motion,
   useReducedMotion,
 } from "motion/react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 type BalanceCardProps = {
   label: string;
@@ -32,7 +32,11 @@ function formatDate(value: string) {
   });
 }
 
-export default function BalanceCard({
+// Memoized: BalanceCard's props only change when the budget/spend data
+// actually changes, but its parent re-renders on every modal open/close and
+// category click — without memo it was reconciling this whole (animated)
+// subtree on every one of those unrelated interactions.
+function BalanceCard({
   label,
   budget,
   income,
@@ -244,3 +248,5 @@ export default function BalanceCard({
     </AnimatePresence>
   );
 }
+
+export default memo(BalanceCard);

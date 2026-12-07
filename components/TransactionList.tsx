@@ -5,7 +5,7 @@ import AnimatedNumber from "@/components/AnimatedNumber";
 import type { Expense } from "@/components/types";
 import { isIncome } from "@/components/types";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 type TransactionListProps = {
   transactions: Expense[];
@@ -29,7 +29,7 @@ function formatDate(value: string, withTime = false) {
   });
 }
 
-export default function TransactionList({
+function TransactionList({
   transactions,
   filterLabel,
   onClearFilter,
@@ -254,3 +254,5 @@ export default function TransactionList({
     </>
   );
 }
+
+export default memo(TransactionList);
