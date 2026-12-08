@@ -1,26 +1,30 @@
 "use client";
 
 import {
-    createRecurringExpense,
-    deleteRecurringExpense,
-    getFinancialFeatures,
-    recordRecurringExpensePayment,
-    setRecurringExpenseActive,
-    updateRecurringExpense,
+  createRecurringExpense,
+  createSavingsGoal,
+  deleteRecurringExpense,
+  deleteSavingsGoal,
+  getFinancialFeatures,
+  recordRecurringExpensePayment,
+  setRecurringExpenseActive,
+  updateRecurringExpense,
+  updateSavingsGoal,
 } from "@/app/dashboard/actions";
 import type { Expense } from "@/components/types";
 import { isExpense } from "@/components/types";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import {
-    createContext,
-    type FormEvent,
-    type ReactNode,
-    useCallback,
-    useContext,
-    useEffect,
-    useMemo,
-    useState,
-    useTransition,
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
 } from "react";
 
 type SavingsGoal = {
@@ -441,6 +445,1049 @@ function FeatureMessages({
   );
 }
 
+function CreateSavingsGoalModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { refreshFeatures } = useFinancialFeatureData();
+  const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
+
+  const [name, setName] = useState("");
+  const [targetAmount, setTargetAmount] = useState("");
+  const [savedAmount, setSavedAmount] = useState("0");
+  const [targetDate, setTargetDate] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const closeModal = useCallback(() => {
+    if (isPending) return;
+
+    setError(null);
+    setName("");
+    setTargetAmount("");
+    setSavedAmount("0");
+    setTargetDate("");
+    onClose();
+  }, [isPending, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeModal();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, closeModal]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    const formData = new FormData(event.currentTarget);
+    const parsedAmount = Number(targetAmount);
+    const parsedSavedAmount = Number(savedAmount);
+
+    if (!name.trim()) {
+      setError("Give your savings goal a name first.");
+      return;
+    }
+
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Enter a target amount greater than zero.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(parsedSavedAmount) ||
+      parsedSavedAmount < 0 ||
+      parsedSavedAmount > parsedAmount
+    ) {
+      setError("The amount already saved must be between RM 0 and your target amount.");
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const result = await createSavingsGoal(formData);
+
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+
+        await refreshFeatures();
+        router.refresh();
+
+        setName("");
+        setTargetAmount("");
+        setSavedAmount("0");
+        setTargetDate("");
+        setError(null);
+        onClose();
+      } catch (submitError) {
+        console.error("Unable to create savings goal:", submitError);
+        setError(
+          submitError instanceof Error
+            ? submitError.message
+            : "Something went wrong. Please try again."
+        );
+      }
+    });
+  }
+
+  const amountPreview = Number(targetAmount);
+  const savedPreview = Number(savedAmount);
+  const hasValidAmount = Number.isFinite(amountPreview) && amountPreview > 0;
+  const hasValidSavedAmount =
+    Number.isFinite(savedPreview) && savedPreview >= 0 && savedPreview <= amountPreview;
+  const createProgress =
+    hasValidAmount && hasValidSavedAmount ? clamp(savedPreview / amountPreview) : 0;
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="create-savings-goal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+        >
+          <motion.section
+            initial={
+              prefersReducedMotion
+                ? false
+                : { opacity: 0, y: 28, scale: 0.98 }
+            }
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: 20, scale: 0.98 }
+            }
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.28,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-savings-goal-title"
+            aria-describedby="create-savings-goal-description"
+            className="relative max-h-[min(92dvh,720px)] w-full max-w-md overflow-y-auto rounded-t-[28px] border border-line bg-surfaceRaised p-5 text-ink shadow-2xl sm:rounded-[28px] sm:p-6"
+          >
+            <div className="mx-auto mb-5 h-1.5 w-10 rounded-full bg-line sm:hidden" />
+
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-mint/15 bg-[#25372A] text-mint">
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3v18M3 12h18" />
+                    <circle cx="12" cy="12" r="9" />
+                  </svg>
+                </div>
+
+                <div className="min-w-0 pt-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sage2">
+                    SAVINGS GOAL
+                  </p>
+                  <h2
+                    id="create-savings-goal-title"
+                    className="mt-1 text-xl font-bold tracking-tight text-ink sm:text-2xl"
+                  >
+                    Start something big.
+                  </h2>
+                  <p
+                    id="create-savings-goal-description"
+                    className="mt-1 text-xs leading-relaxed text-ink2"
+                  >
+                    Give your next milestone a name and a target.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={isPending}
+                aria-label="Close savings goal form"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-ink2 transition-transform duration-200 hover:scale-105 active:scale-95 disabled:opacity-50"
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m18 6-12 12M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="savings-goal-name"
+                  className="mb-2 block text-xs font-semibold text-ink2"
+                >
+                  Goal name
+                </label>
+                <input
+                  id="savings-goal-name"
+                  name="name"
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={48}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. New laptop, holiday, emergency fund"
+                  className={fieldClass}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="savings-goal-target"
+                  className="mb-2 block text-xs font-semibold text-ink2"
+                >
+                  Target amount
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink2">
+                    RM
+                  </span>
+                  <input
+                    id="savings-goal-target"
+                    name="target_amount"
+                    type="number"
+                    required
+                    min="0.01"
+                    max="9999999999.99"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={targetAmount}
+                    onChange={(event) => setTargetAmount(event.target.value)}
+                    placeholder="0.00"
+                    className={`${fieldClass} pl-12 tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="savings-goal-saved"
+                  className="mb-2 block text-xs font-semibold text-ink2"
+                >
+                  Amount already saved
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink2">
+                    RM
+                  </span>
+                  <input
+                    id="savings-goal-saved"
+                    name="saved_amount"
+                    type="number"
+                    min="0"
+                    required
+                    max={hasValidAmount ? amountPreview : undefined}
+                    step="0.01"
+                    inputMode="decimal"
+                    value={savedAmount}
+                    onChange={(event) => setSavedAmount(event.target.value)}
+                    placeholder="0.00"
+                    className={`${fieldClass} pl-12 tabular-nums`}
+                  />
+                </div>
+                <p className="mt-1.5 text-[10px] text-ink2">
+                  Enter what you have saved so far. Leave it at 0 if you are starting fresh.
+                </p>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="savings-goal-date"
+                    className="text-xs font-semibold text-ink2"
+                  >
+                    Target date
+                  </label>
+                  <span className="text-[10px] font-medium text-ink2">
+                    Optional
+                  </span>
+                </div>
+                <input
+                  id="savings-goal-date"
+                  name="target_date"
+                  type="date"
+                  value={targetDate}
+                  onChange={(event) => setTargetDate(event.target.value)}
+                  className={fieldClass}
+                />
+              </div>
+
+              <div className="rounded-2xl border border-line bg-surface p-4">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink2">
+                  GOAL PREVIEW
+                </p>
+                <div className="mt-3 flex items-end justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-ink">
+                      {name.trim() || "Your next milestone"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink2">
+                      {targetDate
+                        ? `Target date · ${formatDate(targetDate)}`
+                        : "No deadline set"}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-lg font-bold tracking-tight text-ink tabular-nums">
+                      {hasValidAmount ? money(amountPreview) : "RM 0.00"}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-ink2 tabular-nums">
+                      {hasValidSavedAmount ? `${money(savedPreview)} saved` : "Check saved amount"}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
+                  <div
+                    className="h-full rounded-full bg-sage2 transition-[width] duration-500"
+                    style={{ width: `${createProgress * 100}%` }}
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#A85F4B]/30 bg-[#A85F4B]/10 px-3 py-2.5 text-xs text-[#A85F4B]"
+                >
+                  {error}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={isPending}
+                  className={`${savingsSecondaryButtonClass} min-h-11 sm:min-w-28`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isPending ||
+                    !name.trim() ||
+                    !hasValidAmount ||
+                    !hasValidSavedAmount
+                  }
+                  className={`${savingsButtonClass} min-h-11 sm:min-w-36`}
+                >
+                  {isPending ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-mint/30 border-t-mint" />
+                      Creating...
+                    </span>
+                  ) : (
+                    "Create goal"
+                  )}
+                </button>
+              </div>
+            </form>
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function ManageSavingsGoalsModal({
+  open,
+  goals,
+  onClose,
+}: {
+  open: boolean;
+  goals: SavingsGoal[];
+  onClose: () => void;
+}) {
+  const { refreshFeatures } = useFinancialFeatureData();
+  const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
+
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [deleteConfirmationGoalId, setDeleteConfirmationGoalId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [targetAmount, setTargetAmount] = useState("");
+  const [savedAmount, setSavedAmount] = useState("0");
+  const [targetDate, setTargetDate] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const closeModal = useCallback(() => {
+    if (isPending) return;
+    setEditingGoalId(null);
+    setDeleteConfirmationGoalId(null);
+    setError(null);
+    setFeedback(null);
+    onClose();
+  }, [isPending, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeModal();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, closeModal]);
+
+  function selectGoal(goal: SavingsGoal) {
+    if (editingGoalId === goal.id) {
+      setEditingGoalId(null);
+      setDeleteConfirmationGoalId(null);
+      setError(null);
+      return;
+    }
+
+    setEditingGoalId(goal.id);
+    setDeleteConfirmationGoalId(null);
+    setName(goal.name);
+    setTargetAmount(String(Number(goal.target_amount) || ""));
+    setSavedAmount(String(Number(goal.saved_amount) || 0));
+    setTargetDate(goal.target_date?.slice(0, 10) ?? "");
+    setError(null);
+    setFeedback(null);
+  }
+
+  function handleUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setFeedback(null);
+
+    const formData = new FormData(event.currentTarget);
+    const target = Number(targetAmount);
+    const saved = Number(savedAmount);
+
+    if (!name.trim()) {
+      setError("Give your savings goal a name first.");
+      return;
+    }
+
+    if (!Number.isFinite(target) || target <= 0) {
+      setError("Enter a target amount greater than zero.");
+      return;
+    }
+
+    if (!Number.isFinite(saved) || saved < 0 || saved > target) {
+      setError("The amount already saved must be between RM 0 and your target amount.");
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const result = await updateSavingsGoal(formData);
+
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+
+        await refreshFeatures();
+        router.refresh();
+        setEditingGoalId(null);
+        setDeleteConfirmationGoalId(null);
+        setError(null);
+        setFeedback(`${name.trim()} was updated successfully.`);
+      } catch (updateError) {
+        console.error("Unable to update savings goal:", updateError);
+        setError(
+          updateError instanceof Error
+            ? updateError.message
+            : "Unable to update this savings goal. Please try again."
+        );
+      }
+    });
+  }
+
+  function handleDeleteGoal(goal: SavingsGoal) {
+    if (isPending) return;
+
+    setError(null);
+    setFeedback(null);
+
+    const formData = new FormData();
+    formData.set("id", goal.id);
+
+    startTransition(async () => {
+      try {
+        const result = await deleteSavingsGoal(formData);
+
+        if (result.error) {
+          setError(result.error);
+          setDeleteConfirmationGoalId(goal.id);
+          return;
+        }
+
+        await refreshFeatures();
+        router.refresh();
+        setEditingGoalId(null);
+        setDeleteConfirmationGoalId(null);
+        setError(null);
+        setFeedback(`${goal.name} was deleted.`);
+      } catch (deleteError) {
+        console.error("Unable to delete savings goal:", deleteError);
+        setError(
+          deleteError instanceof Error
+            ? deleteError.message
+            : "Unable to delete this savings goal. Please try again."
+        );
+        setDeleteConfirmationGoalId(goal.id);
+      }
+    });
+  }
+
+  const parsedTarget = Number(targetAmount);
+  const parsedSaved = Number(savedAmount);
+  const editorProgress =
+    parsedTarget > 0 && parsedSaved >= 0
+      ? clamp(parsedSaved / parsedTarget)
+      : 0;
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="manage-savings-goals-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+          className="fixed inset-0 z-[91] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+        >
+          <motion.section
+            initial={
+              prefersReducedMotion
+                ? false
+                : { opacity: 0, y: 28, scale: 0.98 }
+            }
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: 20, scale: 0.98 }
+            }
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.28,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manage-savings-goals-title"
+            className="relative max-h-[min(92dvh,780px)] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-line bg-surfaceRaised p-5 text-ink shadow-2xl sm:rounded-[28px] sm:p-6"
+          >
+            <div className="mx-auto mb-5 h-1.5 w-10 rounded-full bg-line sm:hidden" />
+
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-mint/15 bg-[#25372A] text-mint">
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7" />
+                  </svg>
+                </div>
+
+                <div className="min-w-0 pt-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sage2">
+                    YOUR PROGRESS
+                  </p>
+                  <h2
+                    id="manage-savings-goals-title"
+                    className="mt-1 text-xl font-bold tracking-tight text-ink sm:text-2xl"
+                  >
+                    Manage savings goals
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-ink2">
+                    Select a goal to update its details and the amount you have saved.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={isPending}
+                aria-label="Close savings goals manager"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-ink2 transition-transform duration-200 hover:scale-105 active:scale-95 disabled:opacity-50"
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m18 6-12 12M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {feedback && (
+              <div
+                role="status"
+                className="mt-5 rounded-xl border border-mint/20 bg-[#25372A] px-3 py-2.5 text-xs text-mint"
+              >
+                {feedback}
+              </div>
+            )}
+
+            {goals.length === 0 ? (
+              <div className="mt-6 rounded-2xl border border-dashed border-line bg-surface p-6 text-center sm:p-8">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#25372A] text-mint">
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </div>
+                <p className="mt-4 text-sm font-bold text-ink">
+                  No savings goals yet
+                </p>
+                <p className="mt-1 text-xs text-ink2">
+                  Use the plus button on your Savings Goals card to create your first goal.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-6 space-y-3">
+                {goals.map((goal) => {
+                  const target = Number(goal.target_amount) || 0;
+                  const saved = Number(goal.saved_amount) || 0;
+                  const progress = target > 0 ? clamp(saved / target) : 0;
+                  const isEditing = editingGoalId === goal.id;
+
+                  return (
+                    <div
+                      key={goal.id}
+                      className={`overflow-hidden rounded-2xl border ${
+                        isEditing
+                          ? "border-sage2/50 bg-surface"
+                          : "border-line bg-surface"
+                      }`}
+                    >
+                      <motion.button
+                        type="button"
+                        onClick={() => selectGoal(goal)}
+                        aria-expanded={isEditing}
+                        whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                        whileTap={prefersReducedMotion ? undefined : { scale: 0.995 }}
+                        transition={{ duration: 0.16, ease: "easeOut" }}
+                        className="w-full p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-sage2 focus-visible:ring-inset"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-ink">
+                              {goal.name}
+                            </p>
+                            <p className="mt-1 text-[11px] text-ink2 tabular-nums">
+                              {money(saved)} saved of {money(target)}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="text-xs font-bold text-ink2 tabular-nums">
+                              {Math.round(progress * 100)}%
+                            </span>
+                            <span
+                              className={`flex h-7 w-7 items-center justify-center rounded-full border border-line text-ink2 transition-transform duration-200 ${
+                                isEditing ? "rotate-180" : ""
+                              }`}
+                              aria-hidden="true"
+                            >
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
+                          <div
+                            className="h-full rounded-full bg-sage2 transition-[width] duration-500"
+                            style={{ width: `${progress * 100}%` }}
+                          />
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-ink2">
+                          <span>
+                            {goal.target_date
+                              ? `Target · ${formatDate(goal.target_date)}`
+                              : "No deadline"}
+                          </span>
+                          <span className="font-semibold text-ink2">
+                            {isEditing ? "Close editor" : "Edit goal"}
+                          </span>
+                        </div>
+                      </motion.button>
+
+                      <AnimatePresence initial={false}>
+                        {isEditing && (
+                          <motion.div
+                            key={`edit-${goal.id}`}
+                            initial={
+                              prefersReducedMotion
+                                ? false
+                                : { opacity: 0, height: 0 }
+                            }
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{
+                              opacity: 0,
+                              height: 0,
+                            }}
+                            transition={{
+                              duration: prefersReducedMotion ? 0 : 0.24,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="overflow-hidden"
+                          >
+                            <form
+                              onSubmit={handleUpdate}
+                              className="space-y-4 border-t border-line px-4 pb-4 pt-4"
+                            >
+                              <input type="hidden" name="id" value={goal.id} />
+
+                              <div>
+                                <label
+                                  htmlFor={`edit-goal-name-${goal.id}`}
+                                  className="mb-2 block text-xs font-semibold text-ink2"
+                                >
+                                  Goal name
+                                </label>
+                                <input
+                                  id={`edit-goal-name-${goal.id}`}
+                                  name="name"
+                                  type="text"
+                                  required
+                                  maxLength={48}
+                                  value={name}
+                                  onChange={(event) => setName(event.target.value)}
+                                  className={fieldClass}
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label
+                                    htmlFor={`edit-goal-target-${goal.id}`}
+                                    className="mb-2 block text-xs font-semibold text-ink2"
+                                  >
+                                    Target amount
+                                  </label>
+                                  <div className="relative">
+                                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink2">
+                                      RM
+                                    </span>
+                                    <input
+                                      id={`edit-goal-target-${goal.id}`}
+                                      name="target_amount"
+                                      type="number"
+                                      required
+                                      min="0.01"
+                                      max="9999999999.99"
+                                      step="0.01"
+                                      inputMode="decimal"
+                                      value={targetAmount}
+                                      onChange={(event) =>
+                                        setTargetAmount(event.target.value)
+                                      }
+                                      className={`${fieldClass} pl-12 tabular-nums`}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label
+                                    htmlFor={`edit-goal-saved-${goal.id}`}
+                                    className="mb-2 block text-xs font-semibold text-ink2"
+                                  >
+                                    Amount already saved
+                                  </label>
+                                  <div className="relative">
+                                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink2">
+                                      RM
+                                    </span>
+                                    <input
+                                      id={`edit-goal-saved-${goal.id}`}
+                                      name="saved_amount"
+                                      type="number"
+                                      required
+                                      min="0"
+                                      max={parsedTarget > 0 ? parsedTarget : undefined}
+                                      step="0.01"
+                                      inputMode="decimal"
+                                      value={savedAmount}
+                                      onChange={(event) =>
+                                        setSavedAmount(event.target.value)
+                                      }
+                                      className={`${fieldClass} pl-12 tabular-nums`}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div>
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                  <label
+                                    htmlFor={`edit-goal-date-${goal.id}`}
+                                    className="text-xs font-semibold text-ink2"
+                                  >
+                                    Target date
+                                  </label>
+                                  <span className="text-[10px] text-ink2">Optional</span>
+                                </div>
+                                <input
+                                  id={`edit-goal-date-${goal.id}`}
+                                  name="target_date"
+                                  type="date"
+                                  value={targetDate}
+                                  onChange={(event) =>
+                                    setTargetDate(event.target.value)
+                                  }
+                                  className={fieldClass}
+                                />
+                              </div>
+
+                              <div className="rounded-xl bg-surfaceRaised p-3">
+                                <div className="flex items-center justify-between gap-3 text-xs">
+                                  <span className="font-medium text-ink2">
+                                    Progress preview
+                                  </span>
+                                  <span className="font-bold text-ink tabular-nums">
+                                    {Math.round(editorProgress * 100)}%
+                                  </span>
+                                </div>
+                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
+                                  <div
+                                    className="h-full rounded-full bg-sage2 transition-[width] duration-300"
+                                    style={{ width: `${editorProgress * 100}%` }}
+                                  />
+                                </div>
+                                <p className="mt-2 text-[10px] text-ink2 tabular-nums">
+                                  {Number.isFinite(parsedSaved) && parsedSaved >= 0
+                                    ? money(parsedSaved)
+                                    : "RM 0.00"} of {Number.isFinite(parsedTarget) && parsedTarget > 0
+                                    ? money(parsedTarget)
+                                    : "RM 0.00"}
+                                </p>
+                              </div>
+
+                              {error && (
+                                <div
+                                  role="alert"
+                                  className="rounded-xl border border-[#A85F4B]/30 bg-[#A85F4B]/10 px-3 py-2.5 text-xs text-[#A85F4B]"
+                                >
+                                  {error}
+                                </div>
+                              )}
+
+                              {deleteConfirmationGoalId === goal.id && (
+                                <motion.div
+                                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: 6 }}
+                                  transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+                                  role="alert"
+                                  className="rounded-xl border border-[#A85F4B]/25 bg-[#A85F4B]/[0.06] p-3"
+                                >
+                                  <p className="text-xs font-bold text-ink">
+                                    Delete “{goal.name}”?
+                                  </p>
+                                  <p className="mt-1 text-[11px] leading-relaxed text-ink2">
+                                    This permanently removes this savings goal and its progress. This cannot be undone.
+                                  </p>
+                                  {error && (
+                                    <p className="mt-2 text-[11px] text-[#A85F4B]">
+                                      {error}
+                                    </p>
+                                  )}
+                                  <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDeleteConfirmationGoalId(null);
+                                        setError(null);
+                                      }}
+                                      disabled={isPending}
+                                      className={`${savingsSecondaryButtonClass} min-h-9 sm:min-w-20`}
+                                    >
+                                      Keep goal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteGoal(goal)}
+                                      disabled={isPending}
+                                      className={`${savingsDeleteButtonClass} min-h-9 border border-[#A85F4B]/25 bg-[#A85F4B]/[0.06] sm:min-w-28`}
+                                    >
+                                      {isPending ? "Deleting..." : "Delete permanently"}
+                                    </button>
+                                  </div>
+                                </motion.div>
+                              )}
+
+                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteConfirmationGoalId(goal.id);
+                                    setError(null);
+                                  }}
+                                  disabled={isPending}
+                                  className={`${savingsDeleteButtonClass} min-h-10 self-start border border-transparent`}
+                                >
+                                  <svg
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
+                                  </svg>
+                                  Delete goal
+                                </button>
+
+                                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingGoalId(null);
+                                      setDeleteConfirmationGoalId(null);
+                                      setError(null);
+                                    }}
+                                    disabled={isPending}
+                                    className={`${savingsSecondaryButtonClass} min-h-10 sm:min-w-24`}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={
+                                      isPending ||
+                                      !name.trim() ||
+                                      !(parsedTarget > 0) ||
+                                      !Number.isFinite(parsedSaved) ||
+                                      parsedSaved < 0 ||
+                                      parsedSaved > parsedTarget
+                                    }
+                                    className={`${savingsButtonClass} min-h-10 sm:min-w-32`}
+                                  >
+                                    {isPending ? "Saving..." : "Save changes"}
+                                  </button>
+                                </div>
+                              </div>
+                            </form>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end border-t border-line pt-4">
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={isPending}
+                className={`${savingsSecondaryButtonClass} min-h-10 min-w-24`}
+              >
+                Done
+              </button>
+            </div>
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 const fieldClass =
   "min-w-0 w-full rounded-xl border border-line bg-surfaceRaised px-3 py-2.5 text-sm text-ink outline-none transition focus:border-sage2 focus:ring-2 focus:ring-sage2/20";
 
@@ -449,6 +1496,16 @@ const buttonClass =
 
 const secondaryButtonClass =
   "inline-flex items-center justify-center rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink2 transition hover:bg-surfaceHover hover:text-ink disabled:opacity-50";
+
+// Savings-goal controls use movement instead of hover colour changes.
+const savingsButtonClass =
+  "inline-flex items-center justify-center rounded-xl bg-[#25372A] px-4 py-2.5 text-xs font-bold text-mint transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50";
+
+const savingsSecondaryButtonClass =
+  "inline-flex items-center justify-center rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink2 transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50";
+
+const savingsDeleteButtonClass =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-[#A85F4B] transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50";
 
 /** Render compact savings and health tiles before the dashboard's money actions. */
 export function FinancialHighlights({
@@ -461,6 +1518,8 @@ export function FinancialHighlights({
 }: FinancialFeatureProps) {
   const { goals, loading, loadError, refreshFeatures } =
     useFinancialFeatureData();
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [manageGoalsOpen, setManageGoalsOpen] = useState(false);
   const today = useMalaysiaToday();
   const insights = useSpendingInsights(expenses, today);
 
@@ -538,7 +1597,8 @@ export function FinancialHighlights({
     "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.05] text-base font-medium leading-none text-onDark2";
 
   return (
-    <div className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
+    <>
+      <div className="grid min-w-0 grid-cols-2 gap-3 sm:gap-4">
       {loadError && (
         <div
           role="alert"
@@ -567,9 +1627,14 @@ export function FinancialHighlights({
             <h2 className="min-w-0 text-xs font-semibold text-onDark2 sm:text-sm">
               Savings goals
             </h2>
-            <span className={plusClass} aria-hidden="true">
+            <button
+              type="button"
+              onClick={() => setGoalModalOpen(true)}
+              aria-label="Create a savings goal"
+              className={`${plusClass} cursor-pointer transition-transform duration-200 hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage2`}
+            >
               +
-            </span>
+            </button>
           </div>
 
           <p className="mt-4 truncate text-xl font-bold tracking-tight text-onDark tabular-nums sm:text-2xl">
@@ -582,6 +1647,28 @@ export function FinancialHighlights({
                 ? "No savings goals yet"
                 : `of ${money(goalTarget)} target`}
           </p>
+
+          <button
+            type="button"
+            onClick={() => setManageGoalsOpen(true)}
+            className="group mt-3 inline-flex items-center gap-1 text-[10px] font-bold text-onDark2 transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage2 focus-visible:ring-offset-2 focus-visible:ring-offset-cardDark sm:text-[11px]"
+          >
+            Manage goals
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="transition-transform duration-200 group-hover:translate-x-0.5"
+            >
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
         </div>
       </article>
 
@@ -605,6 +1692,18 @@ export function FinancialHighlights({
         </p>
       </article>
     </div>
+
+      <CreateSavingsGoalModal
+        open={goalModalOpen}
+        onClose={() => setGoalModalOpen(false)}
+      />
+
+      <ManageSavingsGoalsModal
+        open={manageGoalsOpen}
+        goals={goals}
+        onClose={() => setManageGoalsOpen(false)}
+      />
+    </>
   );
 }
 
