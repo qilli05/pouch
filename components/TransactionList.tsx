@@ -1,6 +1,5 @@
 "use client";
 
-import { deleteExpense } from "@/app/dashboard/actions";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 
@@ -15,26 +14,29 @@ type Expense = {
 
 const INITIAL_VISIBLE_COUNT = 5;
 
+type Props = {
+  transactions: Expense[];
+  filterLabel: string | null;
+  onClearFilter: () => void;
+  onDelete: (id: string) => Promise<{ success?: boolean; error?: string }>;
+};
+
 export default function TransactionList({
   transactions,
   filterLabel,
   onClearFilter,
-}: {
-  transactions: Expense[];
-  filterLabel: string | null;
-  onClearFilter: () => void;
-}) {
+  onDelete,
+}: Props) {
   const [showAll, setShowAll] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<string[]>([]);
+  const [deleteError, setDeleteError] = useState("");
   const prefersReducedMotion = useReducedMotion();
 
   const visibleTransactions = showAll
     ? transactions
     : transactions.slice(0, INITIAL_VISIBLE_COUNT);
 
-  const hiddenCount = Math.max(
-    0,
-    transactions.length - INITIAL_VISIBLE_COUNT
-  );
+  const hiddenCount = Math.max(0, transactions.length - INITIAL_VISIBLE_COUNT);
 
   const animationTransition = prefersReducedMotion
     ? { duration: 0 }
@@ -42,6 +44,25 @@ export default function TransactionList({
         duration: 0.28,
         ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
       };
+
+  async function handleDelete(id: string) {
+    if (deletingIds.includes(id)) return;
+
+    setDeleteError("");
+    setDeletingIds((current) => [...current, id]);
+
+    try {
+      const result = await onDelete(id);
+      if (result.error || !result.success) {
+        setDeleteError(result.error || "Unable to remove this transaction.");
+      }
+    } catch (error) {
+      console.error("Unable to remove transaction:", error);
+      setDeleteError("Unable to remove this transaction. Please try again.");
+    } finally {
+      setDeletingIds((current) => current.filter((item) => item !== id));
+    }
+  }
 
   return (
     <div className="rounded-[24px] border border-line/70 bg-[#F6F5F0] p-5 shadow-sm sm:p-6">
@@ -51,7 +72,6 @@ export default function TransactionList({
           <h2 className="font-display text-xl font-bold tracking-tight text-ink">
             Transactions
           </h2>
-
           <p className="mt-1 text-xs text-ink2">
             {filterLabel
               ? `Showing ${filterLabel} transactions`
@@ -69,86 +89,60 @@ export default function TransactionList({
               Clear
             </button>
           )}
-
           <span className="rounded-full bg-[#EFEEE8] px-3 py-1.5 text-xs text-ink2">
             {transactions.length} entries
           </span>
         </div>
       </div>
 
+      {deleteError && (
+        <p role="alert" className="mb-3 rounded-xl bg-[#F7EAE5] px-3 py-2 text-xs font-medium text-rust">
+          {deleteError}
+        </p>
+      )}
+
       {/* Empty state */}
       {transactions.length === 0 ? (
         <div className="rounded-2xl bg-[#EFEEE8] px-4 py-10 text-center">
-          <p className="font-medium text-ink">
-            No transactions yet
-          </p>
-
+          <p className="font-medium text-ink">No transactions yet</p>
           <p className="mt-1 text-sm text-ink2">
             Your transactions will appear here once you add them.
           </p>
         </div>
       ) : (
         <>
-          {/* Transaction rows */}
           <div id="transaction-list" className="divide-y divide-[#E5E3DA]">
             <AnimatePresence initial={false}>
               {visibleTransactions.map((e) => {
                 const category = e.category?.trim() || "Other";
                 const isIncome = e.transaction_type === "income";
-
-                const date = new Date(e.spent_at).toLocaleDateString(
+                const date = new Date(`${e.spent_at}T00:00:00`).toLocaleDateString(
                   undefined,
-                  {
-                    month: "short",
-                    day: "numeric",
-                  }
+                  { month: "short", day: "numeric" }
                 );
+                const isDeleting = deletingIds.includes(e.id);
 
                 return (
                   <motion.div
                     key={e.id}
                     layout
-                    initial={
-                      prefersReducedMotion
-                        ? false
-                        : { opacity: 0, y: 10 }
-                    }
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={
-                      prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, y: -8 }
-                    }
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
                     transition={animationTransition}
                   >
-                    <form
-                      action={deleteExpense}
-                      className="group flex min-w-0 items-center justify-between gap-3 py-4"
-                    >
-                      <input
-                        type="hidden"
-                        name="id"
-                        value={e.id}
-                      />
-
+                    <div className="group flex min-w-0 items-center justify-between gap-3 py-4">
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFEEE8] text-sm font-semibold text-sage2">
                           {category.charAt(0).toUpperCase()}
                         </span>
-
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-ink">
-                            {category}
-                          </p>
-
+                          <p className="truncate text-sm font-medium text-ink">{category}</p>
                           <p className="mt-0.5 truncate text-xs text-ink2">
                             {e.note || date}
                           </p>
-
                           {e.note && (
-                            <p className="mt-0.5 text-[10px] text-ink2/70">
-                              {date}
-                            </p>
+                            <p className="mt-0.5 text-[10px] text-ink2/70">{date}</p>
                           )}
                         </div>
                       </div>
@@ -159,26 +153,25 @@ export default function TransactionList({
                             isIncome ? "text-sage2" : "text-ink"
                           }`}
                         >
-                          {isIncome ? "+" : "-"}RM
-                          {Number(e.amount).toFixed(2)}
+                          {isIncome ? "+" : "-"}RM{Number(e.amount).toFixed(2)}
                         </span>
-
                         <button
-                          type="submit"
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => handleDelete(e.id)}
                           aria-label={`Remove ${category} transaction`}
-                          className="rounded-lg px-2 py-1 text-xs text-ink2 transition-colors hover:bg-[#EFEEE8] hover:text-rust sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                          className="rounded-lg px-2 py-1 text-xs text-ink2 transition-colors hover:bg-[#EFEEE8] hover:text-rust disabled:cursor-not-allowed disabled:opacity-50 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                         >
-                          Remove
+                          {isDeleting ? "Removing..." : "Remove"}
                         </button>
                       </div>
-                    </form>
+                    </div>
                   </motion.div>
                 );
               })}
             </AnimatePresence>
           </div>
 
-          {/* Show more / show less */}
           {transactions.length > INITIAL_VISIBLE_COUNT && (
             <div className="mt-4 flex justify-center border-t border-[#E5E3DA] pt-4">
               <motion.button
@@ -190,9 +183,7 @@ export default function TransactionList({
                 transition={{ duration: 0.15 }}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-ink2 transition-colors hover:bg-[#EFEEE8] hover:text-ink"
               >
-                {showAll
-                  ? "Show less ↑"
-                  : `Show more (${hiddenCount}) ↓`}
+                {showAll ? "Show less ↑" : `Show more (${hiddenCount}) ↓`}
               </motion.button>
             </div>
           )}

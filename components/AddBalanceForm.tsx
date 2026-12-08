@@ -1,15 +1,55 @@
 "use client";
 
-import { addBalance } from "@/app/dashboard/actions";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
-export default function AddBalanceForm({ periodId }: { periodId: string }) {
+type MutationResult = {
+  success?: boolean;
+  error?: string;
+};
+
+type AddBalanceFormProps = {
+  periodId: string;
+  onAddTransaction: (formData: FormData) => Promise<MutationResult>;
+};
+
+export default function AddBalanceForm({
+  periodId,
+  onAddTransaction,
+}: AddBalanceFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState("");
 
   const inputClass =
     "w-full rounded-xl border border-line bg-surfaceInset px-4 py-3 text-sm font-medium text-ink outline-none transition placeholder:text-ink2/50 focus:border-sage2 focus:ring-4 focus:ring-sage/10";
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isPending) return;
+
+    setError("");
+    setIsPending(true);
+    const formData = new FormData(event.currentTarget);
+
+    try {
+      const result = await onAddTransaction(formData);
+      if (result.error || !result.success) {
+        setError(result.error || "Unable to add this balance. Please try again.");
+        return;
+      }
+
+      formRef.current?.reset();
+    } catch (submitError) {
+      console.error("Unable to add balance:", submitError);
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "Unable to add this balance. Please try again."
+      );
+    } finally {
+      setIsPending(false);
+    }
+  }
 
   return (
     <section className="rounded-2xl border border-line/70 bg-surface p-5 shadow-sm sm:p-6">
@@ -29,17 +69,7 @@ export default function AddBalanceForm({ periodId }: { periodId: string }) {
 
       <form
         ref={formRef}
-        action={(formData) =>
-          startTransition(async () => {
-            setError("");
-            const result = await addBalance(formData);
-            if (result?.error) {
-              setError(result.error);
-              return;
-            }
-            formRef.current?.reset();
-          })
-        }
+        onSubmit={handleSubmit}
         className="grid grid-cols-1 gap-4"
       >
         <input type="hidden" name="period_id" value={periodId} />

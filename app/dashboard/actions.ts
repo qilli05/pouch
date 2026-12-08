@@ -151,33 +151,38 @@ export async function startPeriod(formData: FormData) {
   revalidatePath("/dashboard");
 }
 
-export async function addExpense(formData: FormData) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
-
+export async function addExpense(
+  formData: FormData
+): Promise<ActionResult & { transaction?: Record<string, unknown> }> {
   const periodId = String(formData.get("period_id") ?? "").trim();
   const amount = Number(formData.get("amount"));
   const category = String(formData.get("category") || "Other").trim();
   const note = String(formData.get("note") || "").trim();
 
   if (!periodId) {
-    throw new Error("Budget period is missing. Refresh and try again.");
+    return { error: "Budget period is missing. Refresh and try again." };
   }
 
   if (!Number.isFinite(amount) || amount <= 0) {
-    throw new Error("Expense amount must be a positive number.");
+    return { error: "Expense amount must be a positive number." };
   }
 
   if (!category || category.length > 48) {
-    throw new Error("Category must be between 1 and 48 characters.");
+    return { error: "Category must be between 1 and 48 characters." };
   }
 
   if (note.length > 160) {
-    throw new Error("Note must be 160 characters or fewer.");
+    return { error: "Note must be 160 characters or fewer." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { error: "You must be logged in to add an expense." };
   }
 
   const { data: period, error: periodError } = await supabase
@@ -189,34 +194,41 @@ export async function addExpense(formData: FormData) {
 
   if (periodError) {
     console.error("addExpense period lookup failed:", periodError);
-    throw new Error("Unable to verify this budget period.");
+    return { error: "Unable to verify this budget period. Please try again." };
   }
 
-  if (!period) throw new Error("Budget period not found.");
+  if (!period) return { error: "Budget period not found." };
 
   if (isPeriodExpired(period.start_date, Number(period.months))) {
-    throw new Error("This budget period has already ended.");
+    return { error: "This budget period has already ended." };
   }
 
-  const { error } = await supabase.from("expenses").insert({
-    user_id: user.id,
-    period_id: periodId,
-    amount,
-    category,
-    note: note || null,
-    spent_at: todayInMalaysia(),
-    transaction_type: "expense",
-  });
+  const { data: transaction, error } = await supabase
+    .from("expenses")
+    .insert({
+      user_id: user.id,
+      period_id: periodId,
+      amount,
+      category,
+      note: note || null,
+      spent_at: todayInMalaysia(),
+      transaction_type: "expense",
+    })
+    .select("*")
+    .single();
 
-  if (error) {
+  if (error || !transaction) {
     console.error("addExpense insert failed:", error);
-    throw new Error(error.message);
+    return { error: error?.message || "Unable to add this expense." };
   }
 
   revalidatePath("/dashboard");
+  return { success: true, transaction };
 }
 
-export async function addBalance(formData: FormData) {
+export async function addBalance(
+  formData: FormData
+): Promise<ActionResult & { transaction?: Record<string, unknown> }> {
   const periodId = String(formData.get("period_id") ?? "").trim();
   const amount = Number(formData.get("amount"));
   const category = String(formData.get("category") ?? "").trim();
@@ -260,57 +272,70 @@ export async function addBalance(formData: FormData) {
     return { error: "Unable to verify your budget period. Please try again." };
   }
 
-  if (!period) {
-    return { error: "Budget period not found." };
-  }
+  if (!period) return { error: "Budget period not found." };
 
   if (isPeriodExpired(period.start_date, Number(period.months))) {
     return { error: "This budget period has already ended." };
   }
 
-  const { error } = await supabase.from("expenses").insert({
-    user_id: user.id,
-    period_id: periodId,
-    amount,
-    category,
-    note: note || null,
-    spent_at: todayInMalaysia(),
-    transaction_type: "income",
-  });
+  const { data: transaction, error } = await supabase
+    .from("expenses")
+    .insert({
+      user_id: user.id,
+      period_id: periodId,
+      amount,
+      category,
+      note: note || null,
+      spent_at: todayInMalaysia(),
+      transaction_type: "income",
+    })
+    .select("*")
+    .single();
+
+  if (error || !transaction) {
+    console.error("addBalance insert failed:", error);
+    return { error: error?.message || "Unable to add this balance." };
+  }
+
+  revalidatePath("/dashboard");
+  return { success: true, transaction };
+}
+
+export async function deleteExpense(
+  formData: FormData
+): Promise<ActionResult> {
+  const id = String(formData.get("id") ?? "").trim();
+
+  if (!id) return { error: "Transaction ID is missing." };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { error: "You must be logged in to remove this transaction." };
+  }
+
+  const { data, error } = await supabase
+    .from("expenses")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id");
 
   if (error) {
-    console.error("addBalance insert failed:", error);
-    return { error: error.message };
+    console.error("deleteExpense failed:", error);
+    return { error: "Unable to remove this transaction. Please try again." };
+  }
+
+  if (!data?.length) {
+    return { error: "This transaction could not be found. Refresh and try again." };
   }
 
   revalidatePath("/dashboard");
   return { success: true };
-}
-
-export async function deleteExpense(formData: FormData) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
-
-  const id = String(formData.get("id") ?? "").trim();
-
-  if (!id) throw new Error("Transaction ID is missing.");
-
-  const { error } = await supabase
-    .from("expenses")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) {
-    console.error("deleteExpense failed:", error);
-    throw new Error(error.message);
-  }
-
-  revalidatePath("/dashboard");
 }
 
 export async function signOut() {
@@ -359,7 +384,9 @@ export async function updateUsername(formData: FormData) {
   };
 }
 
-export async function deleteExpenses(formData: FormData) {
+export async function deleteExpenses(
+  formData: FormData
+): Promise<ActionResult & { deletedCount?: number; deletedIds?: string[] }> {
   const supabase = await createClient();
 
   const {
@@ -372,7 +399,6 @@ export async function deleteExpenses(formData: FormData) {
   }
 
   const periodId = String(formData.get("period_id") ?? "").trim();
-
   const ids = [
     ...new Set(
       formData
@@ -394,24 +420,32 @@ export async function deleteExpenses(formData: FormData) {
     return { error: "You can remove up to 200 expenses at once." };
   }
 
-  const { error, count } = await supabase
+  const { data, error } = await supabase
     .from("expenses")
-    .delete({ count: "exact" })
+    .delete()
     .eq("user_id", user.id)
     .eq("period_id", periodId)
     .eq("transaction_type", "expense")
-    .in("id", ids);
+    .in("id", ids)
+    .select("id");
 
   if (error) {
     console.error("deleteExpenses failed:", error);
     return { error: "Unable to remove expenses. Please try again." };
   }
 
+  const deletedIds = (data ?? []).map((row) => row.id as string);
+
+  if (deletedIds.length === 0) {
+    return { error: "None of the selected expenses could be removed. Refresh and try again." };
+  }
+
   revalidatePath("/dashboard");
 
   return {
     success: true,
-    deletedCount: count ?? 0,
+    deletedCount: deletedIds.length,
+    deletedIds,
   };
 }
 

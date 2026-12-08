@@ -1,18 +1,56 @@
 "use client";
 
-import { addExpense } from "@/app/dashboard/actions";
-import { useRef, useTransition } from "react";
+import { useRef, useState, type FormEvent } from "react";
+
+type MutationResult = {
+  success?: boolean;
+  error?: string;
+};
+
+type ExpenseFormProps = {
+  periodId: string;
+  onAddTransaction: (formData: FormData) => Promise<MutationResult>;
+};
 
 export default function ExpenseForm({
   periodId,
-}: {
-  periodId: string;
-}) {
+  onAddTransaction,
+}: ExpenseFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
+  const [error, setError] = useState("");
 
   const inputClass =
     "w-full rounded-xl border border-line bg-surfaceInset px-4 py-3 text-sm font-medium text-ink outline-none transition placeholder:text-ink2/50 focus:border-sage2 focus:ring-4 focus:ring-sage/10";
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isPending) return;
+
+    setError("");
+    setIsPending(true);
+
+    const formData = new FormData(event.currentTarget);
+
+    try {
+      const result = await onAddTransaction(formData);
+      if (result.error || !result.success) {
+        setError(result.error || "Unable to add this expense. Please try again.");
+        return;
+      }
+
+      formRef.current?.reset();
+    } catch (submitError) {
+      console.error("Unable to add expense:", submitError);
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "Unable to add this expense. Please try again."
+      );
+    } finally {
+      setIsPending(false);
+    }
+  }
 
   return (
     <div className="rounded-2xl border border-line/70 bg-surface p-5 shadow-sm sm:p-6">
@@ -27,12 +65,7 @@ export default function ExpenseForm({
 
       <form
         ref={formRef}
-        action={(formData) =>
-          startTransition(async () => {
-            await addExpense(formData);
-            formRef.current?.reset();
-          })
-        }
+        onSubmit={handleSubmit}
         className="grid grid-cols-1 gap-4 sm:grid-cols-2"
       >
         <input type="hidden" name="period_id" value={periodId} />
@@ -61,6 +94,7 @@ export default function ExpenseForm({
             id="expense-category"
             name="category"
             type="text"
+            maxLength={48}
             placeholder="Food, Transport..."
             className={inputClass}
           />
@@ -74,17 +108,24 @@ export default function ExpenseForm({
             id="expense-note"
             name="note"
             type="text"
+            maxLength={160}
             placeholder="Add a short description (optional)"
             className={inputClass}
           />
         </div>
+
+        {error && (
+          <p role="alert" className="text-xs font-semibold text-rust sm:col-span-2">
+            {error}
+          </p>
+        )}
 
         <button
           type="submit"
           disabled={isPending}
           className="mt-1 rounded-xl bg-sage2 px-6 py-3 text-sm font-bold text-[#172019] transition-colors hover:bg-[#BDD0B3] disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2"
         >
-          {isPending ? "Saving..." : "Add transaction"}
+          {isPending ? "Adding..." : "Add transaction"}
         </button>
       </form>
     </div>

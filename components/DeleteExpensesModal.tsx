@@ -1,20 +1,26 @@
-
 "use client";
 
-import { deleteExpenses } from "@/app/dashboard/actions";
 import type { Expense } from "@/components/types";
 import { useState, useTransition } from "react";
+
+type DeleteResult = {
+  success?: boolean;
+  error?: string;
+  deletedCount?: number;
+};
 
 type Props = {
   expenses: Expense[];
   periodId: string;
   onClose: () => void;
+  onDeleteTransactions: (ids: string[]) => Promise<DeleteResult>;
 };
 
 export default function DeleteExpensesModal({
   expenses,
   periodId,
   onClose,
+  onDeleteTransactions,
 }: Props) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isPending, startTransition] = useTransition();
@@ -49,33 +55,28 @@ export default function DeleteExpensesModal({
     const confirmed = window.confirm(
       `Remove ${selectedIds.length} selected expense${selectedIds.length === 1 ? "" : "s"}? This cannot be undone.`
     );
-
     if (!confirmed) return;
 
-    const formData = new FormData();
-    formData.set("period_id", periodId);
-
-    selectedIds.forEach((id) => {
-      formData.append("ids", id);
-    });
+    const idsToDelete = [...selectedIds];
 
     startTransition(async () => {
       setError("");
       setMessage("");
 
-      const result = await deleteExpenses(formData);
+      try {
+        const result = await onDeleteTransactions(idsToDelete);
+        if (result.error || !result.success) {
+          setError(result.error || "Unable to remove these expenses.");
+          return;
+        }
 
-      if (result.error) {
-        setError(result.error);
-        return;
+        const count = result.deletedCount ?? idsToDelete.length;
+        setMessage(`${count} expense${count === 1 ? "" : "s"} removed.`);
+        setSelectedIds([]);
+      } catch (deleteError) {
+        console.error("Unable to remove expenses:", deleteError);
+        setError("Unable to remove these expenses. Please try again.");
       }
-
-      setMessage(
-        `${result.deletedCount} expense${result.deletedCount === 1 ? "" : "s"} removed.`
-      );
-
-      // Refresh the dashboard after the server action revalidates it.
-      window.location.reload();
     });
   }
 
@@ -108,7 +109,6 @@ export default function DeleteExpensesModal({
               />
               Select all
             </label>
-
             <span className="text-xs font-semibold tabular-nums text-ink2">
               {selectedIds.length} / {expenses.length} selected
             </span>
@@ -133,7 +133,6 @@ export default function DeleteExpensesModal({
                     onChange={() => toggleSelection(expense.id)}
                     className="h-4 w-4 shrink-0 accent-[#9CAF91]"
                   />
-
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">
                       {expense.category?.trim() || "Other"}
@@ -142,15 +141,10 @@ export default function DeleteExpensesModal({
                       {expense.note || "No description"} ·{" "}
                       {new Date(`${expense.spent_at}T00:00:00`).toLocaleDateString(
                         "en-MY",
-                        {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        }
+                        { day: "numeric", month: "short", year: "numeric" }
                       )}
                     </p>
                   </div>
-
                   <span className="shrink-0 text-sm font-bold tabular-nums text-ink">
                     -RM{formatAmount(expense.amount)}
                   </span>
@@ -161,9 +155,7 @@ export default function DeleteExpensesModal({
         </>
       ) : (
         <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center">
-          <p className="text-sm font-semibold text-ink">
-            No expenses to remove
-          </p>
+          <p className="text-sm font-semibold text-ink">No expenses to remove</p>
           <p className="mt-1 text-xs text-ink2">
             Your expense history is currently empty.
           </p>
@@ -175,7 +167,6 @@ export default function DeleteExpensesModal({
           {error}
         </p>
       )}
-
       {message && (
         <p className="mt-4 text-xs font-medium text-mint">{message}</p>
       )}
@@ -189,7 +180,6 @@ export default function DeleteExpensesModal({
         >
           Cancel
         </button>
-
         <button
           type="button"
           onClick={handleDelete}

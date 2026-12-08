@@ -1,4 +1,4 @@
-
+"use client"
 import { deleteExpense } from "@/app/dashboard/actions";
 
 type Expense = {
@@ -55,7 +55,9 @@ export default function ExpenseList({
 
             return (
               <form
-                action={deleteExpense}
+                action={async (formData) => {
+                  await deleteExpense(formData);
+                }}
                 key={e.id}
                 className="group flex min-w-0 items-center justify-between gap-3 py-4"
               >

@@ -1,7 +1,12 @@
-
 "use client";
 
-import { signOut } from "@/app/dashboard/actions";
+import {
+  addBalance,
+  addExpense,
+  deleteExpense,
+  deleteExpenses,
+  signOut,
+} from "@/app/dashboard/actions";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import BalanceCard from "@/components/BalanceCard";
 import CategoryBreakdown from "@/components/CategoryBreakdown";
@@ -16,7 +21,7 @@ import type { Expense, MobileTab } from "@/components/types";
 import { isExpense } from "@/components/types";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const AddBalanceForm = dynamic(() => import("@/components/AddBalanceForm"));
 const ExpenseForm = dynamic(() => import("@/components/ExpenseForm"));
@@ -324,6 +329,26 @@ export default function DashboardClient({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MobileTab>("overview");
 
+  // This is the client-side source of truth while transactions sync to Supabase.
+  const [transactions, setTransactions] = useState<Expense[]>(expenses);
+  const transactionsRef = useRef<Expense[]>(expenses);
+
+  const updateTransactions = useCallback(
+    (updater: (current: Expense[]) => Expense[]) => {
+      const next = updater(transactionsRef.current);
+      transactionsRef.current = next;
+      setTransactions(next);
+    },
+    []
+  );
+
+  // Accept authoritative server data after a refresh or a successful action.
+  useEffect(() => {
+    transactionsRef.current = expenses;
+    setTransactions(expenses);
+  }, [expenses]);
+
+  // Greeting based on the visitor's local timezone.
   const [greeting, setGreeting] = useState("Welcome back");
 
   const prefersReducedMotion = useReducedMotion();
@@ -340,6 +365,7 @@ export default function DashboardClient({
     return () => window.clearInterval(interval);
   }, []);
 
+  // Modal controls.
   const openModal = useCallback((modal: Exclude<ModalType, null>) => {
     setActiveModal(modal);
   }, []);
@@ -350,21 +376,232 @@ export default function DashboardClient({
 
   const displayName = username.charAt(0) + username.slice(1);
 
+  // Only expense transactions.
   const expenseTransactions = useMemo(
-    () => expenses.filter(isExpense),
-    [expenses]
+    () => transactions.filter(isExpense),
+    [transactions]
   );
 
-  const filteredTransactions = useMemo(() => {
-    if (!selectedCategory) return expenses;
+  const currentIncome = useMemo(() => {
+    const initialIncome = expenses.reduce(
+      (total, transaction) =>
+        transaction.transaction_type === "income"
+          ? total + (Number(transaction.amount) || 0)
+          : total,
+      0
+    );
+    const liveIncome = transactions.reduce(
+      (total, transaction) =>
+        transaction.transaction_type === "income"
+          ? total + (Number(transaction.amount) || 0)
+          : total,
+      0
+    );
 
-    return expenses.filter(
+    return income + liveIncome - initialIncome;
+  }, [expenses, income, transactions]);
+
+  const currentSpent = useMemo(() => {
+    const initialSpent = expenses.reduce(
+      (total, transaction) =>
+        isExpense(transaction)
+          ? total + (Number(transaction.amount) || 0)
+          : total,
+      0
+    );
+    const liveSpent = transactions.reduce(
+      (total, transaction) =>
+        isExpense(transaction)
+          ? total + (Number(transaction.amount) || 0)
+          : total,
+      0
+    );
+
+    return spent + liveSpent - initialSpent;
+  }, [expenses, spent, transactions]);
+
+  // Filter transaction history by selected category.
+  const filteredTransactions = useMemo(() => {
+    if (!selectedCategory) return transactions;
+
+    return transactions.filter(
       (transaction) =>
         isExpense(transaction) &&
         categoryName(transaction.category) === selectedCategory
     );
-  }, [expenses, selectedCategory]);
+  }, [transactions, selectedCategory]);
 
+  const addTransactionOptimistically = useCallback(
+    async (
+      formData: FormData,
+      transactionType: "expense" | "income"
+    ): Promise<{ success?: boolean; error?: string }> => {
+      const amount = Number(formData.get("amount"));
+      const category = String(formData.get("category") || "Other").trim() || "Other";
+      const note = String(formData.get("note") ?? "").trim();
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      const dateParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kuala_Lumpur",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const today = `${dateParts.find((part) => part.type === "year")?.value ?? "0000"}-${dateParts.find((part) => part.type === "month")?.value ?? "00"}-${dateParts.find((part) => part.type === "day")?.value ?? "00"}`;
+
+      const optimisticTransaction = {
+        id: optimisticId,
+        amount,
+        category,
+        note: note || null,
+        spent_at: today,
+        transaction_type: transactionType,
+        period_id: periodId,
+      } as unknown as Expense;
+
+      // Update every dashboard component immediately, before the network request.
+      updateTransactions((current) => [optimisticTransaction, ...current]);
+
+      try {
+        const result =
+          transactionType === "income"
+            ? await addBalance(formData)
+            : await addExpense(formData);
+
+        if (result.error || !result.transaction) {
+          updateTransactions((current) =>
+            current.filter((transaction) => transaction.id !== optimisticId)
+          );
+          return {
+            error: result.error || "The transaction could not be saved. Please try again.",
+          };
+        }
+
+        updateTransactions((current) =>
+          current.map((transaction) =>
+            transaction.id === optimisticId
+              ? (result.transaction as unknown as Expense)
+              : transaction
+          )
+        );
+
+        return { success: true };
+      } catch (error) {
+        console.error("Transaction sync failed:", error);
+        updateTransactions((current) =>
+          current.filter((transaction) => transaction.id !== optimisticId)
+        );
+        return {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to sync this transaction. Please try again.",
+        };
+      }
+    },
+    [periodId, updateTransactions]
+  );
+
+  const restoreRemovedTransactions = useCallback(
+    (removed: { transaction: Expense; index: number }[]) => {
+      if (!removed.length) return;
+
+      updateTransactions((current) => {
+        const next = [...current];
+        for (const item of [...removed].sort((a, b) => a.index - b.index)) {
+          if (!next.some((transaction) => transaction.id === item.transaction.id)) {
+            next.splice(Math.min(item.index, next.length), 0, item.transaction);
+          }
+        }
+        return next;
+      });
+    },
+    [updateTransactions]
+  );
+
+  const removeTransactionOptimistically = useCallback(
+    async (id: string): Promise<{ success?: boolean; error?: string }> => {
+      const current = transactionsRef.current;
+      const index = current.findIndex((transaction) => transaction.id === id);
+      if (index < 0) return { success: true };
+
+      const removed = [{ transaction: current[index], index }];
+      updateTransactions((items) => items.filter((transaction) => transaction.id !== id));
+
+      const formData = new FormData();
+      formData.set("id", id);
+
+      try {
+        const result = await deleteExpense(formData);
+        if (result.error || !result.success) {
+          restoreRemovedTransactions(removed);
+          return { error: result.error || "Unable to remove this transaction." };
+        }
+        return { success: true };
+      } catch (error) {
+        restoreRemovedTransactions(removed);
+        return {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to remove this transaction. Please try again.",
+        };
+      }
+    },
+    [restoreRemovedTransactions, updateTransactions]
+  );
+
+  const removeSelectedExpensesOptimistically = useCallback(
+    async (ids: string[]): Promise<{ success?: boolean; error?: string; deletedCount?: number }> => {
+      const uniqueIds = [...new Set(ids)];
+      const current = transactionsRef.current;
+      const removed = current
+        .map((transaction, index) => ({ transaction, index }))
+        .filter(({ transaction }) => uniqueIds.includes(transaction.id));
+
+      if (!removed.length) {
+        return { error: "Select at least one expense to remove." };
+      }
+
+      updateTransactions((items) =>
+        items.filter((transaction) => !uniqueIds.includes(transaction.id))
+      );
+
+      const formData = new FormData();
+      formData.set("period_id", periodId);
+      uniqueIds.forEach((id) => formData.append("ids", id));
+
+      try {
+        const result = await deleteExpenses(formData);
+        if (result.error || !result.success) {
+          restoreRemovedTransactions(removed);
+          return { error: result.error || "Unable to remove these expenses." };
+        }
+
+        const actuallyDeleted = new Set(result.deletedIds ?? []);
+        const notDeleted = removed.filter(
+          ({ transaction }) => !actuallyDeleted.has(transaction.id)
+        );
+        restoreRemovedTransactions(notDeleted);
+
+        return {
+          success: true,
+          deletedCount: result.deletedCount ?? actuallyDeleted.size,
+        };
+      } catch (error) {
+        restoreRemovedTransactions(removed);
+        return {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to remove these expenses. Please try again.",
+        };
+      }
+    },
+    [periodId, restoreRemovedTransactions, updateTransactions]
+  );
+
+  // Track the active mobile navigation section.
   useEffect(() => {
     const sections: { id: string; tab: MobileTab }[] = [
       { id: "overview", tab: "overview" },
@@ -409,6 +646,7 @@ export default function DashboardClient({
     return () => observer.disconnect();
   }, []);
 
+  // Mobile navigation.
   function navigateTo(tab: MobileTab) {
     if (tab === "add") {
       setActiveTab("add");
@@ -507,8 +745,8 @@ export default function DashboardClient({
                 <BalanceCard
                   label={label}
                   budget={budget}
-                  income={income}
-                  spent={spent}
+                  income={currentIncome}
+                  spent={currentSpent}
                   daysLeft={daysLeft}
                   totalDays={totalDays}
                   startDate={startDate}
@@ -524,8 +762,8 @@ export default function DashboardClient({
               >
                 <FinancialHighlights
                   budget={budget}
-                  income={income}
-                  spent={spent}
+                  income={currentIncome}
+                  spent={currentSpent}
                   daysLeft={daysLeft}
                   totalDays={totalDays}
                   expenses={expenseTransactions}
@@ -620,7 +858,7 @@ export default function DashboardClient({
                 </button>
               </section>
 
-              {/* Category breakdown stays in the left column */}
+              {/* Category breakdown */}
               <section id="categories" className="min-w-0 scroll-mt-6">
                 <CategoryBreakdown
                   expenses={expenseTransactions}
@@ -638,10 +876,11 @@ export default function DashboardClient({
                   transactions={filteredTransactions}
                   filterLabel={selectedCategory}
                   onClearFilter={clearCategoryFilter}
+                  onDelete={removeTransactionOptimistically}
                 />
               </section>
 
-              {/* Spending insights moves with transaction history */}
+              {/* Spending insights sits beside the category column */}
               <section className="min-w-0">
                 <SpendingInsights expenses={expenseTransactions} />
               </section>
@@ -723,10 +962,22 @@ export default function DashboardClient({
               </div>
 
               {activeModal === "balance" && (
-                <AddBalanceForm periodId={periodId} />
+                <AddBalanceForm
+                  periodId={periodId}
+                  onAddTransaction={(formData) =>
+                    addTransactionOptimistically(formData, "income")
+                  }
+                />
               )}
 
-              {activeModal === "expense" && <ExpenseForm periodId={periodId} />}
+              {activeModal === "expense" && (
+                <ExpenseForm
+                  periodId={periodId}
+                  onAddTransaction={(formData) =>
+                    addTransactionOptimistically(formData, "expense")
+                  }
+                />
+              )}
 
               {activeModal === "import" && (
                 <ImportStatementForm periodId={periodId} onClose={closeModal} />
@@ -737,6 +988,7 @@ export default function DashboardClient({
                   expenses={expenseTransactions}
                   periodId={periodId}
                   onClose={closeModal}
+                  onDeleteTransactions={removeSelectedExpensesOptimistically}
                 />
               )}
             </motion.div>
