@@ -6,19 +6,19 @@
    sage accents, and the original dark balance card. */
 :root {
   color-scheme: light;
-  background: #F5F4F0;
+  background: #F6F5F0;
 }
 
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 24px;
   color-scheme: light;
-  background: #F5F4F0;
+  background: #F6F5F0;
 }
 
 body {
   min-height: 100vh;
-  background: #F5F4F0;
+  background: #F6F5F0;
   color: #20242B;
   font-family: var(--font-inter), Arial, sans-serif;
   font-weight: 500;

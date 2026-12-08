@@ -4,7 +4,10 @@ import { signOut } from "@/app/dashboard/actions";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import BalanceCard from "@/components/BalanceCard";
 import CategoryBreakdown from "@/components/CategoryBreakdown";
-import FinancialFeatures from "@/components/FinancialFeatures";
+import FinancialFeatures, {
+  FinancialFeaturesProvider,
+  FinancialHighlights,
+} from "@/components/FinancialFeatures";
 import TransactionList from "@/components/TransactionList";
 import UsernameEditor from "@/components/UsernameEditor";
 import type { Expense, MobileTab } from "@/components/types";
@@ -61,6 +64,20 @@ function malaysiaDateKey(date: Date = new Date()) {
   const day = parts.find((part) => part.type === "day")?.value ?? "00";
 
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Uses the visitor's local device time.
+ * Automatically adapts to their timezone.
+ */
+function getUserGreeting(date: Date = new Date()) {
+  const hour = date.getHours();
+
+  if (hour >= 5 && hour < 12) return "Good morning";
+  if (hour >= 12 && hour < 17) return "Good afternoon";
+  if (hour >= 17 && hour < 21) return "Good evening";
+
+  return "Good night";
 }
 
 function dateFromKey(key: string) {
@@ -221,29 +238,24 @@ function ExpenseSummary({
 
     const yesterday = shiftDate(today, -1);
     const dayOfWeek = dateFromKey(today).getUTCDay();
-
     const daysIntoWeek = (dayOfWeek + 6) % 7;
 
     const thisWeekStart = shiftDate(today, -daysIntoWeek);
     const previousWeekStart = shiftDate(thisWeekStart, -7);
     const previousWeekEnd = shiftDate(previousWeekStart, daysIntoWeek);
-
     const periodStart = periodStartDate.slice(0, 10);
 
     const todayTotal = sumExpensesBetween(expenses, today, today);
-
     const yesterdayTotal = sumExpensesBetween(
       expenses,
       yesterday,
       yesterday
     );
-
     const thisWeekTotal = sumExpensesBetween(
       expenses,
       thisWeekStart,
       today
     );
-
     const previousWeekTotal = sumExpensesBetween(
       expenses,
       previousWeekStart,
@@ -253,14 +265,12 @@ function ExpenseSummary({
     return {
       todayTotal,
       thisWeekTotal,
-
       todayChange: compareExpenses(
         todayTotal,
         yesterdayTotal,
         yesterday >= periodStart,
         "vs yesterday"
       ),
-
       weekChange: compareExpenses(
         thisWeekTotal,
         previousWeekTotal,
@@ -312,7 +322,22 @@ export default function DashboardClient({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MobileTab>("overview");
 
+  // Greeting based on the visitor's local timezone.
+  const [greeting, setGreeting] = useState("Welcome back");
+
   const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const updateGreeting = () => {
+      setGreeting(getUserGreeting());
+    };
+
+    updateGreeting();
+
+    const interval = window.setInterval(updateGreeting, 30_000);
+
+    return () => window.clearInterval(interval);
+  }, []);
 
   // Modal controls.
   const openModal = useCallback((modal: Exclude<ModalType, null>) => {
@@ -366,9 +391,7 @@ export default function DashboardClient({
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
-          .sort(
-            (a, b) => b.intersectionRatio - a.intersectionRatio
-          )[0];
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
 
         if (!visible) return;
 
@@ -399,8 +422,7 @@ export default function DashboardClient({
 
     setActiveTab(tab);
 
-    const targetId =
-      tab === "overview" ? "overview" : "history";
+    const targetId = tab === "overview" ? "overview" : "history";
 
     document.getElementById(targetId)?.scrollIntoView({
       behavior: prefersReducedMotion ? "auto" : "smooth",
@@ -420,7 +442,7 @@ export default function DashboardClient({
     "flex min-w-0 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface px-3 py-3 text-xs font-bold text-ink transition-colors hover:bg-surfaceHover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage2";
 
   return (
-    <main className="min-h-screen bg-[#111713] px-4 pb-32 pt-6 text-ink sm:px-6 sm:pt-8 lg:px-10 lg:pb-12 lg:py-10">
+    <main className="min-h-screen bg-[#F6F5F0] px-4 pb-32 pt-6 text-ink sm:px-6 sm:pt-8 lg:px-10 lg:pb-12 lg:py-10">
       <div className="mx-auto max-w-7xl">
         {/* Header */}
         <header className="mb-8 flex items-center justify-between gap-4">
@@ -462,7 +484,7 @@ export default function DashboardClient({
 
           <div className="flex flex-wrap items-center gap-1">
             <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-              Welcome back, {displayName}!
+              {greeting}, {displayName}!
             </h1>
 
             <UsernameEditor currentUsername={username} />
@@ -479,147 +501,165 @@ export default function DashboardClient({
           periodStartDate={startDate}
         />
 
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)] lg:gap-6">
-          {/* Balance card */}
-          <section
-            id="overview"
-            className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-1"
-          >
-            <BalanceCard
-              label={label}
-              budget={budget}
-              income={income}
-              spent={spent}
-              daysLeft={daysLeft}
-              totalDays={totalDays}
-              startDate={startDate}
-              endDate={endDate}
-            />
-          </section>
-
-          {/* Quick actions */}
-          <section
-            aria-label="Money actions"
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:col-start-1 lg:row-start-2"
-          >
-            {/* Add balance */}
-            <button
-              type="button"
-              onClick={() => openModal("balance")}
-              className={quickActionClass}
+        <FinancialFeaturesProvider periodId={periodId}>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)] lg:gap-6">
+            {/* Balance card */}
+            <section
+              id="overview"
+              className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-1"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#25372A] text-mint">
-                ＋
-              </span>
+              <BalanceCard
+                label={label}
+                budget={budget}
+                income={income}
+                spent={spent}
+                daysLeft={daysLeft}
+                totalDays={totalDays}
+                startDate={startDate}
+                endDate={endDate}
+              />
+            </section>
 
-              <span className="text-left leading-tight">
-                Add<br className="sm:hidden" /> balance
-              </span>
-            </button>
-
-            {/* Add expense */}
-            <button
-              type="button"
-              onClick={() => openModal("expense")}
-              className={quickActionClass}
+            {/* Compact financial tiles */}
+            <section
+              id="financial-highlights"
+              aria-label="Financial health and savings goals"
+              className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-2"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
-                −
-              </span>
+              <FinancialHighlights
+                budget={budget}
+                income={income}
+                spent={spent}
+                daysLeft={daysLeft}
+                totalDays={totalDays}
+                expenses={expenseTransactions}
+              />
+            </section>
 
-              <span className="text-left leading-tight">
-                Add<br className="sm:hidden" /> expense
-              </span>
-            </button>
-
-            {/* Import statement */}
-            <button
-              type="button"
-              onClick={() => openModal("import")}
-              className={quickActionClass}
+            {/* Quick actions */}
+            <section
+              aria-label="Money actions"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:col-start-1 lg:row-start-3"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                </svg>
-              </span>
+              {/* Add balance */}
+              <button
+                type="button"
+                onClick={() => openModal("balance")}
+                className={quickActionClass}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#25372A] text-mint">
+                  ＋
+                </span>
 
-              <span className="text-left leading-tight">
-                Import<br className="sm:hidden" /> statement
-              </span>
-            </button>
+                <span className="text-left leading-tight">
+                  Add<br className="sm:hidden" /> balance
+                </span>
+              </button>
 
-            {/* Remove expense */}
-            <button
-              type="button"
-              onClick={() => openModal("delete")}
-              className={quickActionClass}
+              {/* Add expense */}
+              <button
+                type="button"
+                onClick={() => openModal("expense")}
+                className={quickActionClass}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                  −
+                </span>
+
+                <span className="text-left leading-tight">
+                  Add<br className="sm:hidden" /> expense
+                </span>
+              </button>
+
+              {/* Import statement */}
+              <button
+                type="button"
+                onClick={() => openModal("import")}
+                className={quickActionClass}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                </span>
+
+                <span className="text-left leading-tight">
+                  Import<br className="sm:hidden" /> statement
+                </span>
+              </button>
+
+              {/* Remove expense */}
+              <button
+                type="button"
+                onClick={() => openModal("delete")}
+                className={quickActionClass}
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
+                  </svg>
+                </span>
+
+                <span className="text-left leading-tight">
+                  Remove<br className="sm:hidden" /> expense
+                </span>
+              </button>
+            </section>
+
+            {/* Category breakdown */}
+            <section
+              id="categories"
+              className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-4"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surfaceHover text-ink">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
-                </svg>
-              </span>
+              <CategoryBreakdown
+                expenses={expenseTransactions}
+                selectedCategory={selectedCategory}
+                onSelectCategory={selectCategory}
+              />
+            </section>
 
-              <span className="text-left leading-tight">
-                Remove<br className="sm:hidden" /> expense
-              </span>
-            </button>
-          </section>
+            {/* Transaction history */}
+            <section
+              id="history"
+              className="min-w-0 scroll-mt-6 lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:self-start"
+            >
+              <TransactionList
+                transactions={filteredTransactions}
+                filterLabel={selectedCategory}
+                onClearFilter={clearCategoryFilter}
+              />
+            </section>
+          </div>
 
-          {/* Category breakdown */}
-          <section
-            id="categories"
-            className="min-w-0 scroll-mt-6 lg:col-start-1 lg:row-start-3"
-          >
-            <CategoryBreakdown
-              expenses={expenseTransactions}
-              selectedCategory={selectedCategory}
-              onSelectCategory={selectCategory}
-            />
-          </section>
-
-          {/* Transaction history */}
-          <section
-            id="history"
-            className="min-w-0 scroll-mt-6 lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:self-start"
-          >
-            <TransactionList
-              transactions={filteredTransactions}
-              filterLabel={selectedCategory}
-              onClearFilter={clearCategoryFilter}
-            />
-          </section>
-        </div>
-
-        {/* New financial features */}
-        <FinancialFeatures
-          budget={budget}
-          income={income}
-          spent={spent}
-          daysLeft={daysLeft}
-          totalDays={totalDays}
-          periodId={periodId}
-          expenses={expenseTransactions}
-        />
+          {/* Existing financial tools */}
+          <FinancialFeatures
+            budget={budget}
+            income={income}
+            spent={spent}
+            daysLeft={daysLeft}
+            totalDays={totalDays}
+            periodId={periodId}
+            expenses={expenseTransactions}
+          />
+        </FinancialFeaturesProvider>
       </div>
 
       {/* Modal system */}
@@ -669,7 +709,6 @@ export default function DashboardClient({
               }
               className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-surfaceRaised p-4 shadow-2xl sm:rounded-3xl sm:p-5"
             >
-              {/* Modal header */}
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-ink2">
                   Pouch
@@ -695,22 +734,16 @@ export default function DashboardClient({
                 </button>
               </div>
 
-              {/* Add balance modal */}
               {activeModal === "balance" && (
                 <AddBalanceForm periodId={periodId} />
               )}
 
-              {/* Add expense modal */}
-              {activeModal === "expense" && (
-                <ExpenseForm periodId={periodId} />
-              )}
+              {activeModal === "expense" && <ExpenseForm periodId={periodId} />}
 
-              {/* Import statement modal */}
               {activeModal === "import" && (
                 <ImportStatementForm periodId={periodId} onClose={closeModal} />
               )}
 
-              {/* Delete expenses modal */}
               {activeModal === "delete" && (
                 <DeleteExpensesModal
                   expenses={expenseTransactions}
